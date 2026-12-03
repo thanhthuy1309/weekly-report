@@ -19,8 +19,9 @@ export const POST = route(async (req) => {
   const { cfg } = await getAiState(true);
   let sample = "";
   let models: string[] = [];
+  let sampleError: string | undefined;
   try {
-    ({ sample, models } = await testKey(b.apiKey, cfg.model));
+    ({ sample, models, sampleError } = await testKey(b.apiKey, cfg.model));
   } catch (e) {
     if (!(e instanceof GeminiError)) throw e;
     if (e.kind === "invalid") throw new HttpError(400, `Khóa không hợp lệ: ${e.message}`);
@@ -30,6 +31,8 @@ export const POST = route(async (req) => {
     }
     throw new HttpError(422, `Chưa thêm được khóa: ${e.message}`);
   }
-  const id = await addKey(b.label, b.apiKey, me.email || me.user_id, { status: "ok" });
+  const id = await addKey(b.label, b.apiKey, me.email || me.user_id, { status: "ok", lastError: sampleError?.slice(0, 300) });
+  if (sampleError)
+    return { ok: true, id, models, warning: `Đã thêm khóa (khóa hợp lệ), nhưng dịch thử bằng model ${cfg.model} chưa được: ${sampleError}. Thường là Google quá tải tạm thời, thử lại sau hoặc đổi model.` };
   return { ok: true, id, sample, models };
 });

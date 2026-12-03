@@ -58,7 +58,21 @@ interface GenResp {
   promptFeedback?: { blockReason?: string };
 }
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Gọi generateContent; model quá tải (500/503) thì thử lại 2 lần sau 1s, 3s. */
 async function generate(apiKey: string, model: string, user: string): Promise<string> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await generateOnce(apiKey, model, user);
+    } catch (e) {
+      if (!(e instanceof GeminiError) || e.kind !== "other" || ![500, 503].includes(e.status) || attempt >= 2) throw e;
+      await sleep(attempt === 0 ? 1000 : 3000);
+    }
+  }
+}
+
+async function generateOnce(apiKey: string, model: string, user: string): Promise<string> {
   const r = await call<GenResp>(`/models/${encodeURIComponent(model)}:generateContent`, apiKey, {
     method: "POST",
     body: JSON.stringify({
@@ -129,8 +143,11 @@ export async function translateItems(items: TranslateItem[]): Promise<string[]> 
   return arr.map((x) => String(x ?? "").trim());
 }
 
-/** Kiểm tra một khóa: lấy danh sách model Gemini dùng được, rồi dịch thử bằng model đang chọn. Ném GeminiError. */
-export async function testKey(apiKey: string, model: string): Promise<{ models: string[]; sample: string }> {
+/**
+ * Kiểm tra một khóa: lấy danh sách model (bước này thành công = khóa hợp lệ), rồi dịch thử bằng model đang chọn.
+ * Khóa sai / hết lượt: ném GeminiError. Dịch thử lỗi vì lý do khác (model quá tải…): trả về sampleError, không ném.
+ */
+export async function testKey(apiKey: string, model: string): Promise<{ models: string[]; sample: string; sampleError?: string }> {
   const models: string[] = [];
   let pageToken = "";
   for (let i = 0; i < 5; i++) {
@@ -144,7 +161,13 @@ export async function testKey(apiKey: string, model: string): Promise<{ models: 
     if (!r.nextPageToken) break;
     pageToken = r.nextPageToken;
   }
-  const out = await generate(apiKey, model, JSON.stringify([{ to: "ko", text: "Hoàn thành component header" }]));
+  let out: string;
+  try {
+    out = await generate(apiKey, model, JSON.stringify([{ to: "ko", text: "Hoàn thành component header" }]));
+  } catch (e) {
+    if (e instanceof GeminiError && e.kind === "other") return { models: models.sort(), sample: "", sampleError: e.message };
+    throw e;
+  }
   let sample = out;
   try {
     sample = String((JSON.parse(out) as unknown[])[0] ?? out);

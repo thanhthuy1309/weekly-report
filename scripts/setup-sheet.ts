@@ -105,7 +105,7 @@ async function main() {
       console.warn("! Không gọi được APPS_SCRIPT_URL (đã deploy với quyền Anyone chưa?)");
     }
   }
-  console.log("\nXong. Tiếp theo: npm run create-admin -- --name ... --email ... --password ...");
+  console.log("\nXong. Tiếp theo: npm run create-admin -- --name ... --email ten@gmail.com [--member M01]");
 }
 
 main().catch((e) => {

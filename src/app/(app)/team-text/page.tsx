@@ -34,6 +34,18 @@ function toRows(s: State) {
   );
 }
 
+const HANGUL = /[ᄀ-ᇿ㄰-㆏가-힯]/;
+/** "KR / VN" -> { kr, vn }: tách ở dấu " / " đầu tiên mà bên trái có chữ Hàn, bên phải không có. Không tách được thì để cả câu ở VN. */
+function splitKrVn(text: string): Line {
+  const t = text.trim();
+  for (let i = t.indexOf(" / "); i >= 0; i = t.indexOf(" / ", i + 1)) {
+    const kr = t.slice(0, i).trim();
+    const vn = t.slice(i + 3).trim();
+    if (HANGUL.test(kr) && !HANGUL.test(vn)) return { kr, vn };
+  }
+  return { kr: "", vn: t }; // khi Lưu, ô KR trống sẽ được tự dịch
+}
+
 export default function TeamTextPage() {
   const { week, reload } = useApp();
   const toast = useToast();
@@ -52,7 +64,9 @@ export default function TeamTextPage() {
       .filter((m) => m.leave_plan_note || m.leave_plan)
       .map((m) => m.leave_plan_note || `${m.name_vn} nghỉ phép ${m.leave_plan}`);
     if (!notes.length) return toast("info", "Chưa thành viên nào có kế hoạch nghỉ tuần sau (trang Thành viên).");
-    setS((x) => ({ ...x!, next_plan: [...x!.next_plan, ...notes.filter((n) => !x!.next_plan.some((l) => l.vn === n)).map((vn) => ({ vn, kr: "" }))] }));
+    // Ghi chú dạng "KR / VN" (vd "수 냐_Thanh Nha 휴가 → 가용 4.0 MD / Thái Thanh Nhã nghỉ phép T4 → …"): tách vào 2 ô
+    const lines = notes.map(splitKrVn);
+    setS((x) => ({ ...x!, next_plan: [...x!.next_plan, ...lines.filter((n) => !x!.next_plan.some((l) => l.vn === n.vn && l.kr === n.kr))] }));
   };
 
   const translateEmpty = async () => {

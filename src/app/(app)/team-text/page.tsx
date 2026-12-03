@@ -105,7 +105,7 @@ export default function TeamTextPage() {
           </>
         }
       />
-      <div className="grid gap-6 xl:grid-cols-2">
+      <div className="grid gap-6">
         {TEAM_TEXT_GROUPS.map((g) => (
           <Card
             key={g.prefix}
@@ -125,10 +125,10 @@ export default function TeamTextPage() {
             <div className="space-y-4">
               {s[g.prefix].length === 0 && <p className="text-sm text-muted">Chưa có nội dung. Slide sẽ hiện dòng gợi ý màu xám.</p>}
               {s[g.prefix].map((l, i) => (
-                <div key={i} className="grid gap-2 rounded-lg border border-line p-3">
+                <div key={i} className="grid gap-2 rounded-lg border border-line p-3 md:grid-cols-2">
                   <Textarea rows={2} placeholder="Tiếng Việt" value={l.vn} onChange={(e) => upd(g.prefix, i, "vn", e.target.value)} maxLength={1000} />
                   <Textarea rows={2} placeholder="한국어" value={l.kr} onChange={(e) => upd(g.prefix, i, "kr", e.target.value)} maxLength={1000} />
-                  <div className="flex justify-between">
+                  <div className="flex justify-between md:col-span-2">
                     <TranslateButton text={l.vn} onDone={(kr) => upd(g.prefix, i, "kr", kr)} />
                     <Button size="sm" variant="ghost" icon={<Trash2 className="size-3.5" />} onClick={() => setS((x) => ({ ...x!, [g.prefix]: x![g.prefix].filter((_, j) => j !== i) }))}>
                       Xóa dòng

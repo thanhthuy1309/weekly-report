@@ -113,7 +113,9 @@ scripts/            setup-sheet, create-admin
 
 ## 6. Lưu ý vận hành
 
-- **Cột công thức trong Tasks bị ghi đè.** Web ghi giá trị tĩnh vào các cột `member_name (auto)`, `check (auto)`, `period` và `ai_used` (O-03). Các cột này vẫn đúng vì web tính lại sau mỗi lần sửa. Nếu sửa tay trên Sheet thì các cột này không tự cập nhật nữa.
-- **Công thức ở sheet tổng hợp** (ví dụ `Resource_Summary`) có thể không bao phủ các dòng web thêm vào cuối Tasks. Nên kiểm tra lại vùng tham chiếu của công thức.
+- **Web không ghi đè ô công thức.** Ở Tasks, Members, Config, web chỉ ghi vào ô không có công thức. Sheet `AI_Usage` chỉ đọc: mỗi công việc dùng AI tự thành 1 dòng, lấy từ Tasks.
+- **Công việc mới vào dòng trống đầu tiên trong dòng 2–28** để `Resource_Summary` tính được. Hết chỗ thì web mới ghi xuống cuối bảng.
+- **Sửa dữ liệu do bản cũ ghi sai:** `npx tsx scripts/repair-sheet.ts --sheet <ID>` để xem trước, thêm `--apply` để ghi.
+- **Cài như app:** Chrome/Edge có nút Cài đặt trên thanh địa chỉ. Trên iPhone, mở bằng Safari, chọn Chia sẻ › Thêm vào MH chính. Web không chạy offline. Muốn đổi icon thì sửa `scripts/make-icons.mjs` rồi chạy `node scripts/make-icons.mjs`.
 - **Không dùng song song skill `reset-ai-lab`** với nút "Tạo tuần mới" (O-04), vì hai bên sao lưu theo quy tắc khác nhau.
 - **Nhiều người sửa cùng một công việc:** người lưu sau nhận thông báo xung đột (409) và phải tải lại. Hệ thống không ghi đè âm thầm.

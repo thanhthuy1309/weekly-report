@@ -6,7 +6,8 @@ export const metadata: Metadata = {
   title: { default: "Weekly Report", template: "%s · Weekly Report" },
   description: "Báo cáo tuần team AEM",
   robots: { index: false, follow: false },
-  icons: { icon: "/icon.svg" },
+  icons: { icon: "/icon.svg", apple: "/icons/apple-touch-icon.png" },
+  appleWebApp: { capable: true, title: "Weekly Report", statusBarStyle: "default" },
 };
 
 export const viewport: Viewport = { themeColor: "#1F2A44", width: "device-width", initialScale: 1 };

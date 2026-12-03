@@ -124,7 +124,7 @@ export function TaskDrawer({ open, task, week, onClose, onSaved }: { open: boole
         toast("success", "Đã lưu công việc");
         if (r.warning) toast("warning", r.warning);
         onClose(); // sửa xong thì đóng form
-        await onSaved(task.row_id);
+        await onSaved(); // không truyền rowId: chỉ tải lại dữ liệu, không mở lại form
       } else {
         const r = await api<{ row_id: string; warning?: string }>("/api/tasks", { body: payload });
         toast("success", "Đã thêm công việc. Bạn có thể upload ảnh sản phẩm ở tab Ảnh.");

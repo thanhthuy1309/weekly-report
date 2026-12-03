@@ -89,7 +89,7 @@ async function generateOnce(apiKey: string, model: string, user: string): Promis
 async function markKey(k: GeminiKey, e: GeminiError | null) {
   const now = new Date().toISOString();
   if (!e) {
-    if (k.status !== "ok" || k.cooldownUntil) await updateKeys([{ id: k.id, fields: { status: "ok", cooldown_until: "", last_ok_at: now } }]);
+    if (k.status !== "ok" || k.cooldownUntil || k.lastError) await updateKeys([{ id: k.id, fields: { status: "ok", cooldown_until: "", last_error: "", last_error_at: "", last_ok_at: now } }]);
     return;
   }
   if (e.kind === "quota") await updateKeys([{ id: k.id, fields: { status: "quota", cooldown_until: nextPacificMidnight(), last_error: e.message.slice(0, 300), last_error_at: now } }]);
@@ -148,6 +148,25 @@ export async function translateItems(items: TranslateItem[]): Promise<string[]> 
  * Khóa sai / hết lượt: ném GeminiError. Dịch thử lỗi vì lý do khác (model quá tải…): trả về sampleError, không ném.
  */
 export async function testKey(apiKey: string, model: string): Promise<{ models: string[]; sample: string; sampleError?: string }> {
+  const models = await listModels(apiKey);
+  let out: string;
+  try {
+    out = await generate(apiKey, model, JSON.stringify([{ to: "ko", text: "Hoàn thành component header" }]));
+  } catch (e) {
+    if (e instanceof GeminiError && e.kind === "other") return { models, sample: "", sampleError: e.message };
+    throw e;
+  }
+  let sample = out;
+  try {
+    sample = String((JSON.parse(out) as unknown[])[0] ?? out);
+  } catch {
+    /* giữ nguyên */
+  }
+  return { models, sample };
+}
+
+/** Danh sách model Gemini dùng được generateContent với khóa này (không tốn lượt dịch). */
+export async function listModels(apiKey: string): Promise<string[]> {
   const models: string[] = [];
   let pageToken = "";
   for (let i = 0; i < 5; i++) {
@@ -161,20 +180,7 @@ export async function testKey(apiKey: string, model: string): Promise<{ models: 
     if (!r.nextPageToken) break;
     pageToken = r.nextPageToken;
   }
-  let out: string;
-  try {
-    out = await generate(apiKey, model, JSON.stringify([{ to: "ko", text: "Hoàn thành component header" }]));
-  } catch (e) {
-    if (e instanceof GeminiError && e.kind === "other") return { models: models.sort(), sample: "", sampleError: e.message };
-    throw e;
-  }
-  let sample = out;
-  try {
-    sample = String((JSON.parse(out) as unknown[])[0] ?? out);
-  } catch {
-    /* giữ nguyên */
-  }
-  return { models: models.sort(), sample };
+  return [...new Set(models)].sort();
 }
 
 // --------------------------------------------------------------------------- nhận diện ngôn ngữ

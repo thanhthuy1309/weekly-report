@@ -41,7 +41,7 @@ export const PATCH = route<Ctx>(async (req, { params }) => {
           await updateKeys([{ id, fields: { status: "ok", cooldown_until: "", last_error: r.sampleError.slice(0, 300), last_error_at: now } }]);
           throw new HttpError(503, `Khóa hợp lệ nhưng dịch thử bằng model ${cfg.model} chưa được: ${r.sampleError}`);
         }
-        await updateKeys([{ id, fields: { status: "ok", cooldown_until: "", last_ok_at: now } }]);
+        await updateKeys([{ id, fields: { status: "ok", cooldown_until: "", last_error: "", last_error_at: "", last_ok_at: now } }]);
         return { ok: true, ...r };
       } catch (e) {
         if (!(e instanceof GeminiError)) throw e;

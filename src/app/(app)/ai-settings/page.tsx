@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { ChevronDown, ExternalLink, Pause, Play, Plus, RefreshCw, Repeat, Sparkles, Star, Trash2 } from "lucide-react";
 import { api, errMsg, useApp } from "@/lib/client";
-import { Badge, Button, Card, ErrorBox, Field, Input, Modal, PageHeader, Spinner, cx } from "@/components/ui";
+import { Badge, Button, Card, ErrorBox, Field, Input, Modal, PageHeader, Select, Spinner, cx } from "@/components/ui";
 import { useToast } from "@/components/toast";
 
 type Status = "ok" | "quota" | "invalid" | "off";
@@ -54,7 +54,7 @@ function KeyCard({ k, busy, onAction, onDelete }: { k: KeyInfo; busy: string; on
         {k.current && k.status === "ok" && <p className="font-medium text-brand-600">Đang dùng</p>}
         {k.status === "quota" && k.cooldownUntil && <p>Dùng lại từ {fmt(k.cooldownUntil)}</p>}
         {k.lastOkAt && <p>Chạy tốt lần cuối: {fmt(k.lastOkAt)}</p>}
-        {k.lastError && (
+        {k.lastError && !(k.lastOkAt && k.lastErrorAt && k.lastOkAt > k.lastErrorAt) && (
           <div>
             <button type="button" onClick={() => setShowErr((x) => !x)} className="inline-flex items-center gap-1 text-left hover:text-ink">
               Lỗi cuối ({fmt(k.lastErrorAt)}) <ChevronDown className={cx("size-3 transition-transform", showErr && "rotate-180")} />
@@ -64,7 +64,7 @@ function KeyCard({ k, busy, onAction, onDelete }: { k: KeyInfo; busy: string; on
         )}
       </div>
 
-      <div className="mt-auto grid grid-cols-2 gap-2 pt-4 sm:grid-cols-4">
+      <div className="mt-auto grid grid-cols-2 gap-2 pt-4 [&>button]:whitespace-nowrap [&>button]:px-2">
         <Button size="sm" icon={<RefreshCw className="size-3.5" />} loading={busy === "test"} disabled={!!busy} onClick={() => onAction("test")}>
           Kiểm tra
         </Button>
@@ -95,7 +95,8 @@ export default function AiSettingsPage() {
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState<Record<string, string>>({});
   const [models, setModels] = useState<string[]>([]);
-  const [model, setModel] = useState("");
+  const [customModel, setCustomModel] = useState<string | null>(null); // đang gõ tên model khác
+  const [modelsErr, setModelsErr] = useState("");
   const [label, setLabel] = useState("");
   const [key, setKey] = useState("");
   const [adding, setAdding] = useState(false);
@@ -106,13 +107,22 @@ export default function AiSettingsPage() {
     try {
       const r = await api<State>("/api/ai-settings");
       setS(r);
-      setModel(r.model);
     } catch (e) {
       setErr(errMsg(e));
     }
   };
+  const loadModels = async () => {
+    try {
+      const r = await api<{ models: string[]; error?: string }>("/api/ai-settings/models");
+      setModels(r.models);
+      setModelsErr(r.models.length ? "" : (r.error ?? ""));
+    } catch (e) {
+      setModelsErr(errMsg(e));
+    }
+  };
   useEffect(() => {
     load();
+    loadModels();
   }, []);
 
   if (me.role !== "admin") return <ErrorBox error="Chỉ Admin được xem trang này." />;
@@ -184,6 +194,9 @@ export default function AiSettingsPage() {
   };
 
   const modelOptions = [...new Set([s.defaultModel, s.model, ...models])];
+  const chooseModel = (m: string) => {
+    if (m && m !== s.model) void saveConfig({ model: m }, `Đã chuyển sang model ${m}. Bấm Kiểm tra ở một khóa để thử.`);
+  };
 
   return (
     <div className="space-y-6">
@@ -223,19 +236,46 @@ export default function AiSettingsPage() {
           </label>
           <div className="flex min-w-0 flex-1 items-center gap-2 sm:ml-auto sm:max-w-md sm:flex-none">
             <span className="shrink-0 text-sm text-muted">Model</span>
-            <Input list="gemini-models" value={model} onChange={(e) => setModel(e.target.value.trim())} maxLength={80} className="min-w-0" />
-            <datalist id="gemini-models">
-              {modelOptions.map((m) => (
-                <option key={m} value={m} />
-              ))}
-            </datalist>
-            <Button size="sm" disabled={!model || model === s.model || !!busy._cfg} onClick={() => saveConfig({ model }, `Đã chọn model ${model}`)}>
-              Lưu
-            </Button>
+            {customModel === null ? (
+              <Select
+                value={s.model}
+                disabled={!!busy._cfg}
+                onChange={(e) => (e.target.value === "__custom" ? setCustomModel("") : chooseModel(e.target.value))}
+                className="min-w-0"
+                aria-label="Chọn model Gemini"
+              >
+                {modelOptions.map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                    {m === s.defaultModel ? " (mặc định)" : ""}
+                  </option>
+                ))}
+                <option value="__custom">Nhập tên khác…</option>
+              </Select>
+            ) : (
+              <>
+                <Input autoFocus value={customModel} onChange={(e) => setCustomModel(e.target.value.trim())} placeholder="vd gemini-3.5-flash-lite" maxLength={80} className="min-w-0" />
+                <Button
+                  size="sm"
+                  disabled={!customModel || !!busy._cfg}
+                  onClick={() => {
+                    chooseModel(customModel);
+                    setCustomModel(null);
+                  }}
+                >
+                  Lưu
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => setCustomModel(null)}>
+                  Hủy
+                </Button>
+              </>
+            )}
           </div>
         </div>
         <p className="mt-1 text-xs text-muted">
-          Mặc định <code>{s.defaultModel}</code> (luôn trỏ tới bản Flash mới nhất). Bấm Kiểm tra ở một khóa để tải danh sách model.
+          Chọn là lưu luôn. Mặc định <code>{s.defaultModel}</code> (luôn trỏ tới bản Flash mới nhất); model đó quá tải thì thử bản <code>…flash-lite…</code>.
+          {models.length > 0 && ` Khóa của bạn dùng được ${models.length} model.`}
+          {modelsErr && <span className="text-amber-700"> Chưa tải được danh sách model: {modelsErr}</span>}
         </p>
 
         {s.keys.length > 0 ? (

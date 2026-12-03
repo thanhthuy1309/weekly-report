@@ -159,12 +159,12 @@ export function WeekDashboard({ week }: { week: WeekData }) {
                         </div>
                         {m.leave_day && <p className="mt-1 text-[11px] text-muted">Nghỉ {m.leave_day}</p>}
                       </td>
-                      <td className="px-3 py-3 text-right tabular">{s.n}</td>
-                      <td className="px-3 py-3 text-right tabular">{fmtQty(s.qty)}</td>
-                      <td className="px-3 py-3 text-right tabular">
+                      <td className="px-3 py-3 text-right tabular whitespace-nowrap">{s.n}</td>
+                      <td className="px-3 py-3 text-right tabular whitespace-nowrap">{fmtQty(s.qty)}</td>
+                      <td className="px-3 py-3 text-right tabular whitespace-nowrap">
                         {s.done} / {s.n}
                       </td>
-                      <td className="px-3 py-3 text-right tabular">
+                      <td className="px-3 py-3 text-right tabular whitespace-nowrap">
                         {s.ai} / {s.n}
                       </td>
                       <td className="px-5 py-3 text-xs text-muted">{s.tools || "—"}</td>
@@ -173,15 +173,15 @@ export function WeekDashboard({ week }: { week: WeekData }) {
                 })}
                 <tr className="bg-brand-50 font-semibold">
                   <td className="px-5 py-3">Tổng team</td>
-                  <td className="px-3 py-3 text-xs tabular">
+                  <td className="px-3 py-3 text-xs tabular whitespace-nowrap">
                     {(ts.util * 100).toFixed(0)}% · {ts.md.toFixed(2)}/{ts.avail.toFixed(2)}
                   </td>
-                  <td className="px-3 py-3 text-right tabular">{ts.n}</td>
-                  <td className="px-3 py-3 text-right tabular">{fmtQty(ts.qty)}</td>
-                  <td className="px-3 py-3 text-right tabular">
+                  <td className="px-3 py-3 text-right tabular whitespace-nowrap">{ts.n}</td>
+                  <td className="px-3 py-3 text-right tabular whitespace-nowrap">{fmtQty(ts.qty)}</td>
+                  <td className="px-3 py-3 text-right tabular whitespace-nowrap">
                     {ts.done} / {ts.n}
                   </td>
-                  <td className="px-3 py-3 text-right tabular">
+                  <td className="px-3 py-3 text-right tabular whitespace-nowrap">
                     {ts.ai} / {ts.n}
                   </td>
                   <td />

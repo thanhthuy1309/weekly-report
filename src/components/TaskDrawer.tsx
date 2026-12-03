@@ -58,6 +58,20 @@ export function TaskDrawer({ open, task, week, onClose, onSaved }: { open: boole
   const [err, setErr] = useState("");
   const [confirmDel, setConfirmDel] = useState(false);
   const [uploading, setUploading] = useState("");
+  const [dragOver, setDragOver] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
+
+  // Thả file lệch ra ngoài vùng ảnh thì trình duyệt sẽ mở file và rời trang: chặn khi đang ở tab Ảnh
+  useEffect(() => {
+    if (!open || tab !== "image") return;
+    const stop = (e: DragEvent) => e.preventDefault();
+    window.addEventListener("dragover", stop);
+    window.addEventListener("drop", stop);
+    return () => {
+      window.removeEventListener("dragover", stop);
+      window.removeEventListener("drop", stop);
+    };
+  }, [open, tab]);
 
   const justCreated = useRef(false);
   useEffect(() => {
@@ -314,14 +328,63 @@ export function TaskDrawer({ open, task, week, onClose, onSaved }: { open: boole
         {tab === "image" && task && (
           <div className="space-y-4">
             <p className="text-xs text-muted">
-              Một công việc một ảnh. Tên file trên Drive: <code className="rounded bg-surface px-1">{task.image_path.replace(/^img\//, "")}</code>. Ảnh được nén còn tối đa 1920px, khoảng 1.5 MB.
+              Một công việc một ảnh. Tên file trên Drive: <code className="rounded bg-surface px-1">{task.image_path.replace(/^img\//, "")}</code>. Ảnh được nén còn tối đa 1920px, khoảng 1.5 MB. Trên máy tính có thể kéo thả ảnh vào khung bên dưới.
             </p>
-            <div className="flex aspect-video items-center justify-center overflow-hidden rounded-lg border border-dashed border-line bg-surface">
+            <div
+              role={editable ? "button" : undefined}
+              tabIndex={editable ? 0 : undefined}
+              aria-label={editable ? "Kéo thả ảnh vào đây hoặc bấm để chọn ảnh" : undefined}
+              onClick={() => editable && !uploading && fileInput.current?.click()}
+              onKeyDown={(e) => editable && !uploading && (e.key === "Enter" || e.key === " ") && (e.preventDefault(), fileInput.current?.click())}
+              onDragEnter={(e) => {
+                if (!editable || uploading || !e.dataTransfer.types.includes("Files")) return;
+                e.preventDefault();
+                setDragOver(true);
+              }}
+              onDragOver={(e) => {
+                if (!editable || uploading) return;
+                e.preventDefault();
+                e.dataTransfer.dropEffect = "copy";
+              }}
+              onDragLeave={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragOver(false);
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDragOver(false);
+                if (!editable || uploading) return;
+                const files = [...e.dataTransfer.files];
+                const file = files.find((f) => f.type.startsWith("image/"));
+                if (!file) return toast("error", "Chỉ nhận file ảnh (PNG, JPG, WEBP…)");
+                if (files.length > 1) toast("info", "Mỗi công việc một ảnh: chỉ lấy ảnh đầu tiên");
+                void upload(file);
+              }}
+              className={cx(
+                "relative flex aspect-video items-center justify-center overflow-hidden rounded-lg border-2 border-dashed bg-surface transition-colors",
+                editable && !uploading && "cursor-pointer hover:border-navy-200",
+                dragOver ? "border-brand-500 bg-brand-50" : "border-line",
+              )}
+            >
               {imageId ? (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={`/api/image/${imageId}`} alt={`Ảnh sản phẩm #${task.task_no}`} className="max-h-full max-w-full object-contain" />
+                <img src={`/api/image/${imageId}`} alt={`Ảnh sản phẩm #${task.task_no}`} className="pointer-events-none max-h-full max-w-full object-contain" />
               ) : (
-                <span className="text-sm text-muted">Chưa có ảnh</span>
+                <span className="flex flex-col items-center gap-2 px-4 text-center text-sm text-muted">
+                  <ImageUp className="size-8 text-navy-200" />
+                  {editable ? (
+                    <>
+                      <span className="hidden sm:inline">Kéo thả ảnh vào đây hoặc bấm để chọn</span>
+                      <span className="sm:hidden">Chạm để chọn / chụp ảnh</span>
+                    </>
+                  ) : (
+                    "Chưa có ảnh"
+                  )}
+                </span>
+              )}
+              {(dragOver || uploading) && (
+                <span className="absolute inset-0 flex items-center justify-center bg-white/80 text-sm font-medium text-navy-800">
+                  {uploading || "Thả ảnh để upload"}
+                </span>
               )}
             </div>
             {editable && (
@@ -330,6 +393,7 @@ export function TaskDrawer({ open, task, week, onClose, onSaved }: { open: boole
                   <ImageUp className="size-4" />
                   {imageId ? "Thay ảnh" : "Chọn / chụp ảnh"}
                   <input
+                    ref={fileInput}
                     type="file"
                     accept="image/png,image/jpeg,image/webp,image/heic,image/heif"
                     className="sr-only"

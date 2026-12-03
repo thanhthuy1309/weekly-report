@@ -293,10 +293,11 @@ async function ensureSchema(fileId: string, tables: Record<string, Table>) {
   await updateCells(fileId, tt, upd);
 }
 
-export async function loadWeek(fileId?: string): Promise<WeekData> {
+/** force: bỏ qua bộ nhớ đệm (mỗi máy chủ Vercel có bộ nhớ đệm riêng nên có thể đang giữ bản cũ). */
+export async function loadWeek(fileId?: string, force = false): Promise<WeekData> {
   const id = fileId || env.sheetId;
   const c = cache.get(id);
-  if (c && Date.now() - c.at < TTL) return c.data;
+  if (!force && c && Date.now() - c.at < TTL) return c.data;
   const raw = await loadRaw(id, id !== env.sheetId);
   cache.set(id, { at: Date.now(), data: raw.week });
   return raw.week;

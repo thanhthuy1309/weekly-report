@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import imageCompression from "browser-image-compression";
 import { ImageUp, Trash2 } from "lucide-react";
-import { api, canEdit, errMsg, isManager, uploadToAppsScript, useApp } from "@/lib/client";
+import { ApiError, api, canEdit, errMsg, isManager, uploadToAppsScript, useApp } from "@/lib/client";
 import { activeMembers, isAiUsed, mdDays, periodText, resolveImageId } from "@/lib/calc";
 import { DAY_CODES, STATUSES, type Task, type WeekData } from "@/lib/types";
 import { Badge, Button, Drawer, Field, Input, Modal, MultiChips, STATUS_VN, Select, Textarea, cx } from "./ui";
@@ -74,8 +74,16 @@ export function TaskDrawer({ open, task, week, onClose, onSaved }: { open: boole
   }, [open, tab]);
 
   const justCreated = useRef(false);
+  const keepForm = useRef(false); // xung đột: tải bản mới nhưng giữ nội dung đang nhập
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      keepForm.current = false;
+      return;
+    }
+    if (keepForm.current) {
+      keepForm.current = false;
+      return;
+    }
     setF(initial(task, defaultMember));
     setMdTouched(!!task);
     if (justCreated.current) {
@@ -125,7 +133,12 @@ export function TaskDrawer({ open, task, week, onClose, onSaved }: { open: boole
         await onSaved(r.row_id);
       }
     } catch (e) {
-      setErr(errMsg(e));
+      if (task && e instanceof ApiError && e.status === 409) {
+        // Công việc vừa được sửa ở nơi khác: tải bản mới (để lần lưu sau không bị từ chối), giữ nội dung đang nhập
+        keepForm.current = true;
+        await onSaved(task.row_id);
+        setErr("Công việc vừa được sửa ở nơi khác nên chưa lưu. Đã tải dữ liệu mới; nội dung bạn đang nhập vẫn giữ nguyên. Bấm Lưu lần nữa để ghi đè.");
+      } else setErr(errMsg(e));
     } finally {
       setBusy(false);
     }

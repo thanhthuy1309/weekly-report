@@ -53,7 +53,8 @@ interface AppCtx {
   me: SessionUser;
   week: WeekData | null;
   weekError: string;
-  reload: () => Promise<void>;
+  /** Tải lại dữ liệu tuần; mặc định lấy bản mới nhất từ sheet (bỏ qua bộ nhớ đệm máy chủ). */
+  reload: (fresh?: boolean) => Promise<void>;
   loading: boolean;
 }
 export const AppContext = createContext<AppCtx | null>(null);
@@ -67,10 +68,10 @@ export function useWeekLoader() {
   const [week, setWeek] = useState<WeekData | null>(null);
   const [weekError, setErr] = useState("");
   const [loading, setLoading] = useState(true);
-  const reload = useCallback(async () => {
+  const reload = useCallback(async (fresh = true) => {
     setLoading(true);
     try {
-      setWeek(await api<WeekData>("/api/week"));
+      setWeek(await api<WeekData>(fresh ? "/api/week?fresh=1" : "/api/week"));
       setErr("");
     } catch (e) {
       setErr(errMsg(e));
@@ -79,7 +80,7 @@ export function useWeekLoader() {
     }
   }, []);
   useEffect(() => {
-    void reload();
+    void reload(false); // lần mở trang đầu: cho phép dùng bộ nhớ đệm cho nhanh
   }, [reload]);
   return { week, weekError, loading, reload };
 }

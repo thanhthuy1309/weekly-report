@@ -1,0 +1,430 @@
+"use client";
+import { useEffect, useMemo, useRef, useState } from "react";
+import imageCompression from "browser-image-compression";
+import { ImageUp, Plus, Trash2 } from "lucide-react";
+import { api, canEdit, errMsg, isManager, uploadToAppsScript, useApp } from "@/lib/client";
+import { activeMembers, isAiUsed, mdDays, periodText, resolveImageId } from "@/lib/calc";
+import { DAY_CODES, STATUSES, type Task, type WeekData } from "@/lib/types";
+import { Badge, Button, Drawer, Field, Input, Modal, MultiChips, STATUS_VN, Select, Textarea, cx } from "./ui";
+import { useToast } from "./toast";
+
+interface FormState {
+  member_id: string;
+  client: string;
+  task_name: string;
+  start: string;
+  end: string;
+  qty: number;
+  md: number;
+  ai_effect_md: number;
+  status: string;
+  tools: string;
+  ai_area: string;
+  ai_uses: string;
+  highlight: boolean;
+  comment: string;
+}
+interface AiForm {
+  area: string;
+  ai_tool: string;
+  usage: string;
+  effect: string;
+}
+
+function initial(task: Task | null, memberId: string): FormState {
+  if (task)
+    return {
+      member_id: task.member_id,
+      client: task.client,
+      task_name: task.task_name,
+      start: task.start || "T2",
+      end: task.end || task.start || "T2",
+      qty: task.qty,
+      md: task.md,
+      ai_effect_md: task.ai_effect_md,
+      status: task.status || "IN PROGRESS",
+      tools: task.tools,
+      ai_area: task.ai_area,
+      ai_uses: task.ai_uses,
+      highlight: task.highlight,
+      comment: task.comment,
+    };
+  return { member_id: memberId, client: "", task_name: "", start: "T2", end: "T2", qty: 1, md: 1, ai_effect_md: 0, status: "IN PROGRESS", tools: "", ai_area: "", ai_uses: "", highlight: false, comment: "" };
+}
+
+export function TaskDrawer({ open, task, week, onClose, onSaved }: { open: boolean; task: Task | null; week: WeekData; onClose: () => void; onSaved: (rowId?: string) => Promise<void> }) {
+  const { me } = useApp();
+  const toast = useToast();
+  const members = activeMembers(week.members);
+  const defaultMember = me.member_id && members.some((m) => m.member_id === me.member_id) ? me.member_id : (members[0]?.member_id ?? "");
+  const [f, setF] = useState<FormState>(() => initial(task, defaultMember));
+  const [mdTouched, setMdTouched] = useState(!!task);
+  const [ai, setAi] = useState<AiForm[]>([]);
+  const [tab, setTab] = useState<"info" | "ai" | "image">("info");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [confirmDel, setConfirmDel] = useState(false);
+  const [uploading, setUploading] = useState("");
+
+  const justCreated = useRef(false);
+  useEffect(() => {
+    if (!open) return;
+    setF(initial(task, defaultMember));
+    setMdTouched(!!task);
+    setAi(task ? week.aiUsages.filter((a) => a.task_row_id === task.row_id).map(({ area, ai_tool, usage, effect }) => ({ area, ai_tool, usage, effect })) : []);
+    if (justCreated.current) {
+      justCreated.current = false;
+      setTab("image"); // vừa thêm xong -> chuyển sang upload ảnh
+    } else setTab("info");
+    setErr("");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, task?.row_id, task?.updated_at]);
+
+  const editable = task ? canEdit(me, task.member_id) : true;
+  const memberOptions = isManager(me) ? members : members.filter((m) => m.member_id === me.member_id);
+  const set = <K extends keyof FormState>(k: K, v: FormState[K]) => setF((x) => ({ ...x, [k]: v }));
+  const setDay = (k: "start" | "end", v: string) => {
+    setF((x) => {
+      const n = { ...x, [k]: v };
+      if (k === "start" && DAY_CODES.indexOf(n.end as never) < DAY_CODES.indexOf(v as never)) n.end = v;
+      if (!mdTouched) n.md = mdDays(n.start, n.end);
+      return n;
+    });
+  };
+  const aiUsed = isAiUsed(f.tools, week.lists.ai_tools);
+  const imageId = task ? resolveImageId(task, week) : null;
+  const toolOptions = useMemo(() => [...week.lists.aem_tools, ...week.lists.ai_tools], [week]);
+
+  const save = async () => {
+    setErr("");
+    if (!f.task_name.trim()) {
+      setTab("info");
+      return setErr("Tên công việc bắt buộc");
+    }
+    if (!f.member_id) return setErr("Chọn thành viên");
+    setBusy(true);
+    try {
+      const payload = { task: { ...f, task_name: f.task_name.trim() }, ai: ai.filter((a) => a.area || a.ai_tool || a.usage || a.effect) };
+      if (task) {
+        await api(`/api/tasks/${task.row_id}`, { method: "PUT", body: { ...payload, updated_at: task.updated_at } });
+        toast("success", "Đã lưu công việc");
+        await onSaved(task.row_id);
+      } else {
+        const r = await api<{ row_id: string }>("/api/tasks", { body: payload });
+        toast("success", "Đã thêm công việc. Bạn có thể upload ảnh sản phẩm ở tab Ảnh.");
+        justCreated.current = true;
+        await onSaved(r.row_id);
+      }
+    } catch (e) {
+      setErr(errMsg(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async () => {
+    if (!task) return;
+    setBusy(true);
+    try {
+      await api(`/api/tasks/${task.row_id}`, { method: "DELETE" });
+      toast("success", "Đã xóa công việc");
+      setConfirmDel(false);
+      onClose();
+      await onSaved();
+    } catch (e) {
+      toast("error", errMsg(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const upload = async (file: File) => {
+    if (!task) return;
+    setUploading("Đang nén ảnh…");
+    try {
+      if (!/^image\//.test(file.type)) throw new Error("File không phải ảnh");
+      const keepPng = file.type === "image/png";
+      const out = await imageCompression(file, {
+        maxSizeMB: 1.5,
+        maxWidthOrHeight: 1920,
+        useWebWorker: true,
+        fileType: keepPng ? "image/png" : "image/jpeg",
+        initialQuality: 0.85,
+      });
+      const ext = keepPng ? "png" : "jpg";
+      setUploading("Đang upload lên Drive…");
+      const t = await api<{ url: string; ticket: string }>(`/api/tasks/${task.row_id}/image`, { body: { ext } });
+      const r = await uploadToAppsScript(t.url, t.ticket, out, keepPng ? "image/png" : "image/jpeg");
+      await api(`/api/tasks/${task.row_id}/image`, { method: "PUT", body: { fileId: r.fileId } });
+      toast("success", "Đã upload ảnh");
+      await onSaved(task.row_id);
+    } catch (e) {
+      toast("error", `Upload ảnh thất bại: ${errMsg(e)}`);
+    } finally {
+      setUploading("");
+    }
+  };
+
+  const removeImage = async () => {
+    if (!task) return;
+    setUploading("Đang xóa ảnh…");
+    try {
+      await api(`/api/tasks/${task.row_id}/image`, { method: "DELETE" });
+      toast("success", "Đã chuyển ảnh vào thùng rác Drive");
+      await onSaved(task.row_id);
+    } catch (e) {
+      toast("error", errMsg(e));
+    } finally {
+      setUploading("");
+    }
+  };
+
+  const tabs: [typeof tab, string][] = [
+    ["info", "Thông tin"],
+    ["ai", `AI Usage${ai.length ? ` (${ai.length})` : ""}`],
+    ["image", "Ảnh"],
+  ];
+
+  return (
+    <>
+      <Drawer
+        open={open}
+        onClose={onClose}
+        wide
+        title={task ? `Công việc #${task.task_no}` : "Thêm công việc"}
+        footer={
+          editable ? (
+            <>
+              {task && (
+                <Button variant="danger" className="mr-auto" icon={<Trash2 className="size-4" />} onClick={() => setConfirmDel(true)} disabled={busy}>
+                  Xóa
+                </Button>
+              )}
+              <Button variant="ghost" onClick={onClose}>
+                Đóng
+              </Button>
+              <Button variant="primary" loading={busy} onClick={save}>
+                {task ? "Lưu thay đổi" : "Thêm công việc"}
+              </Button>
+            </>
+          ) : (
+            <Button onClick={onClose}>Đóng</Button>
+          )
+        }
+      >
+        <div className="mb-5 flex gap-1 border-b border-line">
+          {tabs.map(([k, label]) => (
+            <button
+              key={k}
+              onClick={() => setTab(k)}
+              disabled={k === "image" && !task}
+              title={k === "image" && !task ? "Lưu công việc trước rồi mới upload ảnh" : undefined}
+              className={cx(
+                "-mb-px border-b-2 px-3 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-40",
+                tab === k ? "border-brand-500 font-medium text-navy-800" : "border-transparent text-muted hover:text-ink",
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {!editable && <p className="mb-4 rounded-md bg-navy-50 px-3 py-2 text-xs text-navy-700">Bạn chỉ được xem công việc của người khác.</p>}
+
+        {tab === "info" && (
+          <fieldset disabled={!editable} className="grid gap-4 sm:grid-cols-2">
+            <Field label="Thành viên" required>
+              <Select value={f.member_id} onChange={(e) => set("member_id", e.target.value)}>
+                {memberOptions.map((m) => (
+                  <option key={m.member_id} value={m.member_id}>
+                    {m.member_id} · {m.name_vn}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="Khách hàng (client)">
+              <Select value={f.client} onChange={(e) => set("client", e.target.value)}>
+                <option value="">—</option>
+                {[...new Set([...week.lists.client, f.client].filter(Boolean))].map((c) => (
+                  <option key={c}>{c}</option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="Tên công việc" required className="sm:col-span-2">
+              <Input value={f.task_name} onChange={(e) => set("task_name", e.target.value)} maxLength={300} placeholder="VD: Hero Banner component từ ảnh thiết kế" />
+            </Field>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Bắt đầu">
+                <Select value={f.start} onChange={(e) => setDay("start", e.target.value)}>
+                  {DAY_CODES.map((d) => (
+                    <option key={d}>{d}</option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label="Kết thúc">
+                <Select value={f.end} onChange={(e) => setDay("end", e.target.value)}>
+                  {DAY_CODES.filter((d) => DAY_CODES.indexOf(d) >= DAY_CODES.indexOf(f.start as never)).map((d) => (
+                    <option key={d}>{d}</option>
+                  ))}
+                </Select>
+              </Field>
+            </div>
+            <Field label="Trạng thái" required>
+              <Select value={f.status} onChange={(e) => set("status", e.target.value)}>
+                {STATUSES.map((s) => (
+                  <option key={s} value={s}>
+                    {s} · {STATUS_VN[s]}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <div className="grid grid-cols-3 gap-3 sm:col-span-2">
+              <Field label="MD" hint={`Thời gian: ${periodText(f.start, f.end)}`}>
+                <Input
+                  type="number"
+                  step="0.25"
+                  min="0"
+                  value={f.md}
+                  onChange={(e) => {
+                    setMdTouched(true);
+                    set("md", Number(e.target.value));
+                  }}
+                />
+              </Field>
+              <Field label="Số lượng (SL)">
+                <Input type="number" step="1" min="0" value={f.qty} onChange={(e) => set("qty", Number(e.target.value))} />
+              </Field>
+              <Field label="MD tiết kiệm nhờ AI">
+                <Input type="number" step="0.25" min="0" value={f.ai_effect_md} onChange={(e) => set("ai_effect_md", Number(e.target.value))} />
+              </Field>
+            </div>
+            <Field label="Công cụ (tools)" className="sm:col-span-2" hint={aiUsed ? "Có công cụ AI → tự đánh dấu 'Dùng AI'" : "Chọn công cụ AI (Claude, Gemini…) nếu có dùng"}>
+              <MultiChips options={toolOptions} value={f.tools} onChange={(v) => set("tools", v)} disabled={!editable} />
+            </Field>
+            <Field label="Lĩnh vực AI" className="sm:col-span-2">
+              <MultiChips options={week.lists.ai_area} value={f.ai_area} onChange={(v) => set("ai_area", v)} disabled={!editable} />
+            </Field>
+            <Field label="Cách dùng AI (AI uses)" className="sm:col-span-2">
+              <Textarea value={f.ai_uses} onChange={(e) => set("ai_uses", e.target.value)} maxLength={2000} rows={2} />
+            </Field>
+            <Field label="Nhận xét / vấn đề" className="sm:col-span-2" hint="Hiện ở mục ③ trên slide thành viên">
+              <Textarea value={f.comment} onChange={(e) => set("comment", e.target.value)} maxLength={2000} rows={2} />
+            </Field>
+            <label className="flex items-center gap-2 text-sm sm:col-span-2">
+              <input type="checkbox" checked={f.highlight} onChange={(e) => set("highlight", e.target.checked)} className="size-4 accent-brand-500" />
+              Highlight: ưu tiên đưa vào &quot;Kết quả chính&quot; trên slide Team Summary (khi DONE)
+            </label>
+          </fieldset>
+        )}
+
+        {tab === "ai" && (
+          <div className="space-y-4">
+            <p className="text-xs text-muted">Mỗi dòng là một lần dùng AI cho công việc này (hiện ở bảng ② trên slide). Nếu để trống, slide tự dựng một dòng từ tab Thông tin.</p>
+            {ai.map((a, i) => (
+              <fieldset key={i} disabled={!editable} className="grid gap-3 rounded-lg border border-line p-4 sm:grid-cols-2">
+                <Field label="Lĩnh vực">
+                  <Select value={a.area} onChange={(e) => setAi((x) => x.map((y, j) => (j === i ? { ...y, area: e.target.value } : y)))}>
+                    <option value="">—</option>
+                    {week.lists.ai_area.map((o) => (
+                      <option key={o}>{o}</option>
+                    ))}
+                  </Select>
+                </Field>
+                <Field label="Công cụ AI">
+                  <Select value={a.ai_tool} onChange={(e) => setAi((x) => x.map((y, j) => (j === i ? { ...y, ai_tool: e.target.value } : y)))}>
+                    <option value="">—</option>
+                    {[...new Set([...week.lists.ai_tools, a.ai_tool].filter(Boolean))].map((o) => (
+                      <option key={o}>{o}</option>
+                    ))}
+                  </Select>
+                </Field>
+                <Field label="Nội dung sử dụng" className="sm:col-span-2">
+                  <Textarea rows={2} value={a.usage} onChange={(e) => setAi((x) => x.map((y, j) => (j === i ? { ...y, usage: e.target.value } : y)))} />
+                </Field>
+                <Field label="Hiệu quả (MD tiết kiệm…)" className="sm:col-span-2">
+                  <Input value={a.effect} onChange={(e) => setAi((x) => x.map((y, j) => (j === i ? { ...y, effect: e.target.value } : y)))} />
+                </Field>
+                {editable && (
+                  <div className="sm:col-span-2">
+                    <Button size="sm" variant="ghost" icon={<Trash2 className="size-3.5" />} onClick={() => setAi((x) => x.filter((_, j) => j !== i))}>
+                      Bỏ dòng này
+                    </Button>
+                  </div>
+                )}
+              </fieldset>
+            ))}
+            {editable && (
+              <Button size="sm" icon={<Plus className="size-3.5" />} onClick={() => setAi((x) => [...x, { area: f.ai_area.split(",")[0]?.trim() ?? "", ai_tool: "", usage: "", effect: "" }])}>
+                Thêm dòng AI Usage
+              </Button>
+            )}
+          </div>
+        )}
+
+        {tab === "image" && task && (
+          <div className="space-y-4">
+            <p className="text-xs text-muted">
+              Một công việc một ảnh. Tên file trên Drive: <code className="rounded bg-surface px-1">{task.image_path.replace(/^img\//, "")}</code>. Ảnh được nén còn tối đa 1920px, khoảng 1.5 MB.
+            </p>
+            <div className="flex aspect-video items-center justify-center overflow-hidden rounded-lg border border-dashed border-line bg-surface">
+              {imageId ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={`/api/image/${imageId}`} alt={`Ảnh sản phẩm #${task.task_no}`} className="max-h-full max-w-full object-contain" />
+              ) : (
+                <span className="text-sm text-muted">Chưa có ảnh</span>
+              )}
+            </div>
+            {editable && (
+              <div className="flex flex-wrap items-center gap-2">
+                <label className={cx("inline-flex h-9 cursor-pointer items-center gap-2 rounded-md bg-navy-800 px-4 text-sm font-medium text-white hover:bg-navy-700", uploading && "pointer-events-none opacity-50")}>
+                  <ImageUp className="size-4" />
+                  {imageId ? "Thay ảnh" : "Chọn / chụp ảnh"}
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,image/heic,image/heif"
+                    className="sr-only"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = "";
+                      if (file) void upload(file);
+                    }}
+                  />
+                </label>
+                {imageId && (
+                  <Button variant="danger" icon={<Trash2 className="size-4" />} onClick={removeImage} disabled={!!uploading}>
+                    Xóa ảnh
+                  </Button>
+                )}
+                {uploading && <Badge tone="brand">{uploading}</Badge>}
+              </div>
+            )}
+          </div>
+        )}
+
+        {err && (
+          <p role="alert" className="mt-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+            {err}
+          </p>
+        )}
+      </Drawer>
+
+      <Modal
+        open={confirmDel}
+        onClose={() => setConfirmDel(false)}
+        title="Xóa công việc?"
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setConfirmDel(false)}>
+              Hủy
+            </Button>
+            <Button variant="danger" loading={busy} onClick={remove}>
+              Xóa
+            </Button>
+          </>
+        }
+      >
+        Xóa <b>{task?.task_name}</b> cùng các dòng AI Usage của nó. Ảnh trên Drive được chuyển vào thùng rác (khôi phục được trong 30 ngày).
+      </Modal>
+    </>
+  );
+}

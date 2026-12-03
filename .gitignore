@@ -1,0 +1,23 @@
+# dependencies
+node_modules/
+
+# build
+.next/
+out/
+*.tsbuildinfo
+next-env.d.ts
+
+# bí mật - KHÔNG commit
+.env
+.env.*
+!.env.example
+*.pem
+service-account*.json
+upload_config.json
+drive_cache/
+
+# misc
+.vercel
+.DS_Store
+npm-debug.log*
+/.next-build/

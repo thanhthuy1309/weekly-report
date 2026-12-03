@@ -1,0 +1,783 @@
+import "server-only";
+import { randomUUID } from "crypto";
+import { env } from "./env";
+import { driveApi } from "./google";
+import {
+  appendRows,
+  bool,
+  clearBody,
+  colIndex,
+  colLetter,
+  deleteRows,
+  ensureColumns,
+  ensureSheet,
+  get,
+  num,
+  readTables,
+  serialToIso,
+  str,
+  updateCells,
+  writeBlock,
+  type Cell,
+  type Row,
+  type Table,
+} from "./sheets";
+import {
+  activeMembers,
+  availableMd,
+  deriveWeek,
+  isAiUsed,
+  leaveNoteText,
+  periodText,
+  renumberTasks,
+} from "./calc";
+import { AI_AREA_VALUES, DAY_CODES, STATUSES } from "./types";
+import type {
+  AiUsage,
+  BackupWeek,
+  DriveImage,
+  Lists,
+  Member,
+  Task,
+  TeamTextRow,
+  UserRecord,
+  WeekConfig,
+  WeekData,
+} from "./types";
+
+import { HttpError } from "./errors";
+import { callAppsScript } from "./appsScript";
+export { HttpError };
+
+// --------------------------------------------------------------------------- tên cột
+const S = {
+  tasks: "Tasks",
+  ai: "AI_Usage",
+  members: "Members",
+  config: "Config",
+  text: "Team_Text",
+  lists: "Lists",
+  users: "Users",
+  log: "Export_Log",
+} as const;
+
+const TASK_NEW_COLS = ["row_id", "updated_at", "updated_by", "image_file_id"];
+const AI_NEW_COLS = ["row_id", "task_row_id", "updated_at"];
+const MEMBER_NEW_COLS = ["active", "sort_order"];
+export const USER_COLS = [
+  "user_id",
+  "full_name",
+  "email",
+  "phone",
+  "password_hash",
+  "role",
+  "member_id",
+  "must_change_password",
+  "active",
+  "failed_attempts",
+  "locked_until",
+  "session_version",
+  "created_at",
+  "updated_at",
+  "last_login_at",
+];
+const LOG_COLS = ["exported_at", "user_id", "file_name", "drive_file_id", "drive_url", "slide_count"];
+const LIST_HEADERS: Record<keyof Lists, string> = {
+  status: "status",
+  ai_area: "ai_area",
+  client: "client",
+  day: "Day",
+  aem_tools: "AEM Tools",
+  ai_tools: "AI Tool",
+};
+
+const nowIso = () => new Date().toISOString();
+const isRealTaskRow = (t: Table, r: Row) => !!str(get(t, r, "member_id")) || !!str(get(t, r, "task_name"));
+
+// --------------------------------------------------------------------------- cache đọc
+const cache = new Map<string, { at: number; data: WeekData }>();
+const TTL = 30_000;
+export function invalidate(fileId?: string) {
+  if (fileId) cache.delete(fileId);
+  else cache.clear();
+}
+
+// --------------------------------------------------------------------------- map dòng -> đối tượng
+function toTask(t: Table, r: Row): Task {
+  const start = str(get(t, r, "Start")).toUpperCase();
+  const end = str(get(t, r, "End")).toUpperCase();
+  return {
+    row_id: str(get(t, r, "row_id")),
+    member_id: str(get(t, r, "member_id")),
+    task_no: num(get(t, r, "task_no"), r.rowNumber - 1),
+    client: str(get(t, r, "client")),
+    task_name: str(get(t, r, "task_name")),
+    start,
+    end,
+    period: str(get(t, r, "period")) || periodText(start, end),
+    qty: num(get(t, r, "qty")),
+    md: num(get(t, r, "md")),
+    ai_effect_md: num(get(t, r, "AI_effect_md")),
+    status: str(get(t, r, "status")).toUpperCase(),
+    tools: str(get(t, r, "tools")),
+    ai_area: str(get(t, r, "AI_area")),
+    ai_uses: str(get(t, r, "AI_uses")),
+    ai_used: bool(get(t, r, "ai_used")),
+    highlight: bool(get(t, r, "highlight")),
+    comment: str(get(t, r, "comment")),
+    image_path: str(get(t, r, "image_path")),
+    image_file_id: str(get(t, r, "image_file_id")),
+    updated_at: str(get(t, r, "updated_at")),
+    updated_by: str(get(t, r, "updated_by")),
+  };
+}
+
+function toAi(t: Table, r: Row): AiUsage {
+  return {
+    row_id: str(get(t, r, "row_id")),
+    task_row_id: str(get(t, r, "task_row_id")),
+    member_id: str(get(t, r, "member_id")),
+    task_no: num(get(t, r, "task_no")),
+    area: str(get(t, r, "area")),
+    ai_tool: str(get(t, r, "ai_tool")),
+    usage: str(get(t, r, "usage")),
+    effect: str(get(t, r, "effect")),
+    updated_at: str(get(t, r, "updated_at")),
+  };
+}
+
+function toMember(t: Table, r: Row, standardMd: number, idx: number): Member {
+  const leave = str(get(t, r, "leave_day"));
+  const availRaw = get(t, r, "available_md");
+  const avail = availRaw === null || availRaw === "" ? availableMd(leave, standardMd) : num(availRaw, standardMd);
+  const activeRaw = get(t, r, "active");
+  return {
+    member_id: str(get(t, r, "member_id")),
+    name_kr: str(get(t, r, "name_kr")),
+    name_vn: str(get(t, r, "name_vn")),
+    role_kr: str(get(t, r, "role_kr")),
+    role_vn: str(get(t, r, "role_vn")),
+    available_md: avail,
+    leave_day: leave,
+    leave_note: str(get(t, r, "leave_note")) || leaveNoteText(leave, avail),
+    leave_plan: str(get(t, r, "leave_plan")),
+    leave_plan_note: str(get(t, r, "leave_plan_note")),
+    active: activeRaw === null || activeRaw === "" ? true : bool(activeRaw),
+    sort_order: num(get(t, r, "sort_order"), idx + 1),
+  };
+}
+
+function readConfig(t: Table): WeekConfig {
+  const kv = new Map<string, Cell>();
+  for (const r of t.rows) {
+    const k = str(r.values[0]).replace(/\s*\(auto\)$/, "");
+    if (k) kv.set(k, r.values[1] ?? null);
+  }
+  let wd = kv.get("write_date") ?? "";
+  if (typeof wd === "number") wd = serialToIso(wd);
+  const writeDate = str(wd);
+  const der = deriveWeek(writeDate);
+  const s = (k: string) => {
+    const v = kv.get(k);
+    return typeof v === "number" && v > 30000 ? serialToIso(v) : str(v ?? "");
+  };
+  return {
+    team_name_kr: s("team_name_kr"),
+    team_name_vn: s("team_name_vn"),
+    writer: s("writer"),
+    write_date: writeDate,
+    week_start: der?.week_start ?? s("week_start"),
+    week_end: der?.week_end ?? s("week_end"),
+    week_label_kr: der?.week_label_kr ?? s("week_label_kr"),
+    week_label_vn: der?.week_label_vn ?? s("week_label_vn"),
+    period: der?.period ?? s("period"),
+    standard_md: num(kv.get("standard_md") ?? null, 5),
+    image_folder_id: s("image_folder_id"),
+  };
+}
+
+function readLists(t: Table): Lists {
+  const col = (h: string) => {
+    const i = colIndex(t, h);
+    if (i < 0) return [];
+    return t.rows.map((r) => str(r.values[i] ?? null)).filter(Boolean);
+  };
+  return {
+    status: [...STATUSES],
+    ai_area: [...AI_AREA_VALUES],
+    client: col(LIST_HEADERS.client),
+    day: [...DAY_CODES],
+    aem_tools: col(LIST_HEADERS.aem_tools),
+    ai_tools: col(LIST_HEADERS.ai_tools),
+  };
+}
+
+// --------------------------------------------------------------------------- Drive
+export async function listImages(folderId: string): Promise<DriveImage[]> {
+  const out: DriveImage[] = [];
+  let pageToken: string | undefined;
+  do {
+    const res = await driveApi().files.list({
+      q: `'${folderId}' in parents and trashed = false and mimeType contains 'image/'`,
+      fields: "nextPageToken, files(id, name, mimeType)",
+      pageSize: 1000,
+      pageToken,
+      supportsAllDrives: true,
+      includeItemsFromAllDrives: true,
+    });
+    for (const f of res.data.files ?? []) out.push({ id: f.id!, name: f.name!, mimeType: f.mimeType ?? "" });
+    pageToken = res.data.nextPageToken ?? undefined;
+  } while (pageToken);
+  return out;
+}
+
+export async function listBackups(): Promise<BackupWeek[]> {
+  const res = await driveApi().files.list({
+    q: `'${env.backupFolderId}' in parents and trashed = false and mimeType = 'application/vnd.google-apps.spreadsheet' and name contains 'Weekly_Report_Data_'`,
+    fields: "files(id, name, createdTime)",
+    orderBy: "name desc",
+    pageSize: 500,
+    supportsAllDrives: true,
+    includeItemsFromAllDrives: true,
+  });
+  return (res.data.files ?? []).map((f) => ({
+    fileId: f.id!,
+    name: f.name!,
+    weekStart: /(\d{4}-\d{2}-\d{2})/.exec(f.name ?? "")?.[1] ?? "",
+    createdTime: f.createdTime ?? "",
+  }));
+}
+
+export async function fileParents(fileId: string): Promise<string[]> {
+  const res = await driveApi().files.get({ fileId, fields: "parents", supportsAllDrives: true });
+  return res.data.parents ?? [];
+}
+
+// --------------------------------------------------------------------------- đọc một tuần
+interface Raw {
+  tables: Record<string, Table>;
+  week: WeekData;
+}
+
+async function loadRaw(fileId: string, readOnly: boolean): Promise<Raw> {
+  const tables = await readTables(fileId, [S.tasks, S.ai, S.members, S.config, S.text, S.lists]);
+  if (!readOnly) await ensureSchema(fileId, tables);
+  const config = readConfig(tables[S.config]);
+  const mt = tables[S.members];
+  const members = mt.rows
+    .filter((r) => str(get(mt, r, "member_id")))
+    .map((r, i) => toMember(mt, r, config.standard_md, i));
+  const tt = tables[S.tasks];
+  const tasks = tt.rows.filter((r) => isRealTaskRow(tt, r)).map((r) => toTask(tt, r));
+  const at = tables[S.ai];
+  const aiUsages = at.rows.filter((r) => str(get(at, r, "member_id"))).map((r) => toAi(at, r));
+  const xt = tables[S.text];
+  const teamText: TeamTextRow[] = xt.rows
+    .map((r) => ({ key: str(r.values[0] ?? null), kr: str(r.values[1] ?? null), vn: str(r.values[2] ?? null) }))
+    .filter((r) => r.key);
+  const lists = readLists(tables[S.lists]);
+  const imageFolderId = readOnly ? config.image_folder_id || env.imageFolderId : env.imageFolderId;
+  const images = await listImages(imageFolderId);
+  // Gắn task_row_id cho AI Usage cũ (chỉ có member_id + task_no)
+  for (const a of aiUsages) {
+    if (!a.task_row_id) {
+      const t = tasks.find((x) => x.member_id === a.member_id && x.task_no === a.task_no);
+      if (t) a.task_row_id = t.row_id;
+    }
+  }
+  return {
+    tables,
+    week: { fileId, readOnly, config, members, tasks, aiUsages, teamText, lists, images, imageFolderId },
+  };
+}
+
+/** Bổ sung cột/ID còn thiếu ở file chính (chạy tự động, chỉ ghi khi thiếu). */
+async function ensureSchema(fileId: string, tables: Record<string, Table>) {
+  const tt = tables[S.tasks];
+  await ensureColumns(fileId, tt, TASK_NEW_COLS);
+  const at = tables[S.ai];
+  await ensureColumns(fileId, at, AI_NEW_COLS);
+  await ensureColumns(fileId, tables[S.members], MEMBER_NEW_COLS);
+  const upd: { rowNumber: number; fields: Record<string, Cell> }[] = [];
+  for (const r of tt.rows) {
+    if (isRealTaskRow(tt, r) && !str(get(tt, r, "row_id"))) {
+      const id = randomUUID();
+      upd.push({ rowNumber: r.rowNumber, fields: { row_id: id } });
+      r.values[colIndex(tt, "row_id")] = id;
+    }
+  }
+  await updateCells(fileId, tt, upd);
+  const upd2: { rowNumber: number; fields: Record<string, Cell> }[] = [];
+  for (const r of at.rows) {
+    if (str(get(at, r, "member_id")) && !str(get(at, r, "row_id"))) {
+      const id = randomUUID();
+      upd2.push({ rowNumber: r.rowNumber, fields: { row_id: id } });
+      r.values[colIndex(at, "row_id")] = id;
+    }
+  }
+  await updateCells(fileId, at, upd2);
+}
+
+export async function loadWeek(fileId?: string): Promise<WeekData> {
+  const id = fileId || env.sheetId;
+  const c = cache.get(id);
+  if (c && Date.now() - c.at < TTL) return c.data;
+  const raw = await loadRaw(id, id !== env.sheetId);
+  cache.set(id, { at: Date.now(), data: raw.week });
+  return raw.week;
+}
+
+async function fresh(): Promise<Raw> {
+  invalidate(env.sheetId);
+  const raw = await loadRaw(env.sheetId, false);
+  cache.set(env.sheetId, { at: Date.now(), data: raw.week });
+  return raw;
+}
+
+// --------------------------------------------------------------------------- Tasks
+export interface TaskInput {
+  member_id: string;
+  client: string;
+  task_name: string;
+  start: string;
+  end: string;
+  qty: number;
+  md: number;
+  ai_effect_md: number;
+  status: string;
+  tools: string;
+  ai_area: string;
+  ai_uses: string;
+  highlight: boolean;
+  comment: string;
+}
+
+export interface AiInput {
+  area: string;
+  ai_tool: string;
+  usage: string;
+  effect: string;
+}
+
+function taskFields(t: TaskInput, aiTools: string[]): Record<string, Cell> {
+  return {
+    member_id: t.member_id,
+    client: t.client,
+    task_name: t.task_name,
+    Start: t.start,
+    End: t.end,
+    period: periodText(t.start, t.end),
+    qty: t.qty,
+    md: t.md,
+    AI_effect_md: t.ai_effect_md,
+    status: t.status,
+    tools: t.tools,
+    AI_area: t.ai_area,
+    AI_uses: t.ai_uses,
+    ai_used: isAiUsed(t.tools, aiTools),
+    highlight: t.highlight,
+    comment: t.comment,
+  };
+}
+
+export async function createTask(input: TaskInput, ai: AiInput[], userId: string): Promise<string> {
+  const raw = await fresh();
+  const { week, tables } = raw;
+  if (!week.members.some((m) => m.member_id === input.member_id)) throw new HttpError(400, "Thành viên không tồn tại");
+  const id = randomUUID();
+  const maxNo = Math.max(0, ...week.tasks.filter((t) => t.member_id === input.member_id).map((t) => t.task_no));
+  await appendRows(env.sheetId, tables[S.tasks], [
+    { ...taskFields(input, week.lists.ai_tools), row_id: id, task_no: maxNo + 0.5, updated_at: nowIso(), updated_by: userId },
+  ]);
+  await appendAi(tables[S.ai], id, input.member_id, maxNo + 0.5, ai);
+  await syncDerived();
+  return id;
+}
+
+async function appendAi(t: Table, taskRowId: string, memberId: string, taskNo: number, ai: AiInput[]) {
+  const rows = ai
+    .filter((a) => a.area || a.ai_tool || a.usage || a.effect)
+    .map((a) => ({
+      row_id: randomUUID(),
+      task_row_id: taskRowId,
+      member_id: memberId,
+      task_no: taskNo,
+      area: a.area,
+      ai_tool: a.ai_tool,
+      usage: a.usage,
+      effect: a.effect,
+      updated_at: nowIso(),
+    }));
+  await appendRows(env.sheetId, t, rows);
+}
+
+function findRow(t: Table, rowId: string): Row | undefined {
+  const i = colIndex(t, "row_id");
+  return t.rows.find((r) => str(r.values[i] ?? null) === rowId);
+}
+
+export async function getTask(rowId: string): Promise<Task> {
+  const raw = await fresh();
+  const t = raw.week.tasks.find((x) => x.row_id === rowId);
+  if (!t) throw new HttpError(404, "Không tìm thấy công việc");
+  return t;
+}
+
+export async function updateTask(rowId: string, input: TaskInput, ai: AiInput[] | null, expectedUpdatedAt: string, userId: string) {
+  const raw = await fresh();
+  const { tables, week } = raw;
+  const tt = tables[S.tasks];
+  const row = findRow(tt, rowId);
+  if (!row) throw new HttpError(404, "Không tìm thấy công việc (có thể đã bị xóa)");
+  const cur = toTask(tt, row);
+  if (expectedUpdatedAt !== undefined && cur.updated_at !== expectedUpdatedAt)
+    throw new HttpError(409, "Dữ liệu đã thay đổi, vui lòng tải lại");
+  const memberChanged = cur.member_id !== input.member_id;
+  const fields: Record<string, Cell> = { ...taskFields(input, week.lists.ai_tools), updated_at: nowIso(), updated_by: userId };
+  if (memberChanged) fields.task_no = 100000; // chuyển người: đưa xuống cuối danh sách của người mới
+  await updateCells(env.sheetId, tt, [{ rowNumber: row.rowNumber, fields }]);
+  if (ai) {
+    const at = tables[S.ai];
+    const old = at.rows.filter((r) => str(get(at, r, "task_row_id")) === rowId).map((r) => r.rowNumber);
+    await deleteRows(env.sheetId, S.ai, old);
+    const after = await readTables(env.sheetId, [S.ai]);
+    await appendAi(after[S.ai], rowId, input.member_id, cur.task_no, ai);
+  } else if (memberChanged) {
+    const at = tables[S.ai];
+    await updateCells(
+      env.sheetId,
+      at,
+      at.rows.filter((r) => str(get(at, r, "task_row_id")) === rowId).map((r) => ({ rowNumber: r.rowNumber, fields: { member_id: input.member_id } })),
+    );
+  }
+  await syncDerived();
+}
+
+export async function deleteTask(rowId: string): Promise<{ imageFileId: string }> {
+  const raw = await fresh();
+  const { tables } = raw;
+  const tt = tables[S.tasks];
+  const row = findRow(tt, rowId);
+  if (!row) throw new HttpError(404, "Không tìm thấy công việc");
+  const imageFileId = str(get(tt, row, "image_file_id"));
+  const at = tables[S.ai];
+  await deleteRows(env.sheetId, S.ai, at.rows.filter((r) => str(get(at, r, "task_row_id")) === rowId).map((r) => r.rowNumber));
+  await deleteRows(env.sheetId, S.tasks, [row.rowNumber]);
+  await syncDerived();
+  return { imageFileId };
+}
+
+/** Đổi thứ tự task của một thành viên. orderedIds = toàn bộ row_id của người đó theo thứ tự mới. */
+export async function reorderTasks(memberId: string, orderedIds: string[]) {
+  const raw = await fresh();
+  const tt = raw.tables[S.tasks];
+  const mine = raw.week.tasks.filter((t) => t.member_id === memberId);
+  if (mine.length !== orderedIds.length || !mine.every((t) => orderedIds.includes(t.row_id)))
+    throw new HttpError(409, "Danh sách công việc đã thay đổi, vui lòng tải lại");
+  const base = Math.min(...mine.map((t) => t.task_no));
+  const upd = orderedIds.map((id, i) => ({ rowNumber: findRow(tt, id)!.rowNumber, fields: { task_no: base + i * 0.001 } as Record<string, Cell> }));
+  await updateCells(env.sheetId, tt, upd);
+  await syncDerived();
+}
+
+export async function setTaskImage(rowId: string, fileId: string, userId: string) {
+  const raw = await fresh();
+  const tt = raw.tables[S.tasks];
+  const row = findRow(tt, rowId);
+  if (!row) throw new HttpError(404, "Không tìm thấy công việc");
+  await updateCells(env.sheetId, tt, [{ rowNumber: row.rowNumber, fields: { image_file_id: fileId, updated_at: nowIso(), updated_by: userId } }]);
+  invalidate(env.sheetId);
+}
+
+export interface Rename {
+  fileId: string;
+  newName: string;
+}
+
+/**
+ * Tính lại các cột tự động (task_no, image_path, member_name, check, period, ai_used) cho toàn bảng,
+ * đồng bộ task_no sang AI_Usage, và trả về danh sách ảnh cần đổi tên trên Drive.
+ */
+export async function syncDerived(): Promise<Rename[]> {
+  const raw = await fresh();
+  const { tables, week } = raw;
+  const tt = tables[S.tasks];
+  const at = tables[S.ai];
+  const byId = new Map(week.members.map((m) => [m.member_id, m]));
+  const renum = renumberTasks(week.tasks, week.members);
+  const upd: { rowNumber: number; fields: Record<string, Cell> }[] = [];
+  const renames: Rename[] = [];
+  const imgById = new Map(week.images.map((i) => [i.id, i]));
+  for (const t of renum) {
+    const row = findRow(tt, t.row_id);
+    if (!row) continue;
+    const m = byId.get(t.member_id);
+    const want: Record<string, Cell> = {
+      task_no: t.task_no,
+      image_path: t.image_path,
+      "member_name (auto)": m ? `${m.name_kr} ${m.name_vn}` : "",
+      "check (auto)": m ? "OK" : "member_id?",
+      period: periodText(t.start, t.end),
+      ai_used: isAiUsed(t.tools, week.lists.ai_tools),
+    };
+    const fields: Record<string, Cell> = {};
+    for (const [k, v] of Object.entries(want)) {
+      const cur = get(tt, row, k);
+      const same = typeof v === "number" ? num(cur, NaN) === v : typeof v === "boolean" ? bool(cur) === v && cur !== null && cur !== "" : str(cur) === v;
+      if (!same && colIndex(tt, k) >= 0) fields[k] = v;
+    }
+    if (Object.keys(fields).length) upd.push({ rowNumber: row.rowNumber, fields });
+    if (t.image_file_id) {
+      const img = imgById.get(t.image_file_id);
+      if (img) {
+        const ext = /\.[^.]+$/.exec(img.name)?.[0] ?? ".png";
+        const name = `${t.member_id}_${t.memberIndex}${ext}`;
+        if (img.name !== name) renames.push({ fileId: img.id, newName: name });
+      }
+    }
+  }
+  await updateCells(env.sheetId, tt, upd);
+  const noById = new Map(renum.map((t) => [t.row_id, t]));
+  const upd2: { rowNumber: number; fields: Record<string, Cell> }[] = [];
+  for (const r of at.rows) {
+    const t = noById.get(str(get(at, r, "task_row_id")));
+    if (t && num(get(at, r, "task_no"), NaN) !== t.task_no) upd2.push({ rowNumber: r.rowNumber, fields: { task_no: t.task_no } });
+  }
+  await updateCells(env.sheetId, at, upd2);
+  invalidate(env.sheetId);
+  if (renames.length) {
+    await callAppsScript("renameFiles", { folderId: env.imageFolderId, renames });
+  }
+  return renames;
+}
+
+// --------------------------------------------------------------------------- Members
+export interface MemberInput {
+  name_kr: string;
+  name_vn: string;
+  role_kr: string;
+  role_vn: string;
+  leave_day: string;
+  leave_plan: string;
+  leave_plan_note: string;
+  active: boolean;
+  sort_order: number;
+}
+
+function memberFields(m: MemberInput, standardMd: number): Record<string, Cell> {
+  const leave = DAY_CODES.filter((d) => m.leave_day.toUpperCase().includes(d)).join(",");
+  const avail = availableMd(leave, standardMd);
+  return {
+    name_kr: m.name_kr,
+    name_vn: m.name_vn,
+    role_kr: m.role_kr,
+    role_vn: m.role_vn,
+    leave_day: leave,
+    available_md: avail,
+    leave_note: leaveNoteText(leave, avail),
+    leave_plan: DAY_CODES.filter((d) => m.leave_plan.toUpperCase().includes(d)).join(","),
+    leave_plan_note: m.leave_plan_note,
+    active: m.active,
+    sort_order: m.sort_order,
+  };
+}
+
+export async function upsertMember(memberId: string | null, input: MemberInput): Promise<string> {
+  const raw = await fresh();
+  const mt = raw.tables[S.members];
+  const std = raw.week.config.standard_md;
+  if (memberId) {
+    const row = mt.rows.find((r) => str(get(mt, r, "member_id")) === memberId);
+    if (!row) throw new HttpError(404, "Không tìm thấy thành viên");
+    await updateCells(env.sheetId, mt, [{ rowNumber: row.rowNumber, fields: memberFields(input, std) }]);
+  } else {
+    const nums = raw.week.members.map((m) => parseInt(m.member_id.replace(/\D/g, ""), 10)).filter(Number.isFinite);
+    memberId = `M${String(Math.max(0, ...nums) + 1).padStart(2, "0")}`;
+    await appendRows(env.sheetId, mt, [{ member_id: memberId, ...memberFields(input, std) }]);
+  }
+  await syncDerived();
+  return memberId;
+}
+
+/** Member tự sửa ngày nghỉ của mình. */
+export async function updateMemberLeave(memberId: string, leaveDay: string, leavePlan: string, leavePlanNote: string) {
+  const raw = await fresh();
+  const m = raw.week.members.find((x) => x.member_id === memberId);
+  if (!m) throw new HttpError(404, "Không tìm thấy thành viên");
+  await upsertMember(memberId, { ...m, leave_day: leaveDay, leave_plan: leavePlan, leave_plan_note: leavePlanNote });
+}
+
+// --------------------------------------------------------------------------- Config
+export async function updateConfig(input: { team_name_kr: string; team_name_vn: string; writer: string; write_date: string; standard_md: number }, fileId = env.sheetId) {
+  const tables = await readTables(fileId, [S.config, S.members]);
+  const ct = tables[S.config];
+  const der = deriveWeek(input.write_date);
+  if (!der) throw new HttpError(400, "Ngày viết không hợp lệ");
+  const want: Record<string, Cell> = {
+    team_name_kr: input.team_name_kr,
+    team_name_vn: input.team_name_vn,
+    writer: input.writer,
+    write_date: input.write_date,
+    week_start: der.week_start,
+    week_end: der.week_end,
+    week_label_kr: der.week_label_kr,
+    week_label_vn: der.week_label_vn,
+    period: der.period,
+    standard_md: input.standard_md,
+  };
+  await writeConfig(fileId, ct, want);
+  // standard_md đổi -> tính lại MD khả dụng
+  const mt = tables[S.members];
+  const upd = mt.rows
+    .filter((r) => str(get(mt, r, "member_id")))
+    .map((r) => {
+      const leave = str(get(mt, r, "leave_day"));
+      const avail = availableMd(leave, input.standard_md);
+      return { rowNumber: r.rowNumber, fields: { available_md: avail, leave_note: leaveNoteText(leave, avail) } as Record<string, Cell> };
+    });
+  await updateCells(fileId, mt, upd);
+  invalidate(fileId);
+}
+
+async function writeConfig(fileId: string, ct: Table, want: Record<string, Cell>) {
+  const upd: { rowNumber: number; fields: Record<string, Cell> }[] = [];
+  const add: Record<string, Cell>[] = [];
+  for (const [k, v] of Object.entries(want)) {
+    const row = ct.rows.find((r) => str(r.values[0] ?? null).replace(/\s*\(auto\)$/, "") === k);
+    if (row) upd.push({ rowNumber: row.rowNumber, fields: { [ct.header[1] || "value"]: v } });
+    else add.push({ [ct.header[0] || "key"]: k, [ct.header[1] || "value"]: v });
+  }
+  await updateCells(fileId, ct, upd);
+  await appendRows(fileId, ct, add);
+}
+
+// --------------------------------------------------------------------------- Team Text
+export async function saveTeamText(rows: TeamTextRow[]) {
+  await clearBody(env.sheetId, [{ sheet: S.text, cols: "A:C" }]);
+  await writeBlock(env.sheetId, S.text, "A2", rows.map((r) => [r.key, r.kr, r.vn]));
+  invalidate(env.sheetId);
+}
+
+// --------------------------------------------------------------------------- Lists
+export async function saveLists(input: { client: string[]; aem_tools: string[]; ai_tools: string[] }) {
+  const tables = await readTables(env.sheetId, [S.lists]);
+  const lt = tables[S.lists];
+  const cols: [keyof typeof input, string][] = [
+    ["client", LIST_HEADERS.client],
+    ["aem_tools", LIST_HEADERS.aem_tools],
+    ["ai_tools", LIST_HEADERS.ai_tools],
+  ];
+  for (const [key, header] of cols) {
+    let i = colIndex(lt, header);
+    if (i < 0) {
+      await ensureColumns(env.sheetId, lt, [header]);
+      i = colIndex(lt, header);
+    }
+    const letter = colLetter(i);
+    await clearBody(env.sheetId, [{ sheet: S.lists, cols: `${letter}:${letter}` }]);
+    const vals = input[key].map((v) => v.trim()).filter(Boolean);
+    await writeBlock(env.sheetId, S.lists, `${letter}2`, vals.map((v) => [v]));
+  }
+  invalidate(env.sheetId);
+}
+
+// --------------------------------------------------------------------------- Export log
+export async function logExport(e: { user_id: string; file_name: string; drive_file_id: string; drive_url: string; slide_count: number }) {
+  await ensureSheet(env.sheetId, S.log, LOG_COLS);
+  const t = (await readTables(env.sheetId, [S.log]))[S.log];
+  await appendRows(env.sheetId, t, [{ exported_at: nowIso(), ...e }]);
+}
+
+export async function readExportLog(limit = 30) {
+  const t = (await readTables(env.sheetId, [S.log]))[S.log];
+  return t.rows
+    .map((r) => ({
+      exported_at: str(get(t, r, "exported_at")),
+      user_id: str(get(t, r, "user_id")),
+      file_name: str(get(t, r, "file_name")),
+      drive_url: str(get(t, r, "drive_url")),
+      slide_count: num(get(t, r, "slide_count")),
+    }))
+    .reverse()
+    .slice(0, limit);
+}
+
+// --------------------------------------------------------------------------- Tuần mới
+/** Sau khi Apps Script đã sao lưu: dọn dữ liệu file chính và chuyển sang tuần mới. */
+export async function resetForNewWeek(writeDate: string) {
+  const der = deriveWeek(writeDate);
+  if (!der) throw new HttpError(400, "Ngày viết không hợp lệ");
+  const tables = await readTables(env.sheetId, [S.tasks, S.ai, S.text, S.members, S.config]);
+  await clearBody(env.sheetId, [{ sheet: S.tasks }, { sheet: S.ai }, { sheet: S.text, cols: "A:C" }]);
+  const cfg = readConfig(tables[S.config]);
+  await writeConfig(env.sheetId, tables[S.config], {
+    write_date: writeDate,
+    week_start: der.week_start,
+    week_end: der.week_end,
+    week_label_kr: der.week_label_kr,
+    week_label_vn: der.week_label_vn,
+    period: der.period,
+  });
+  const mt = tables[S.members];
+  const upd = mt.rows
+    .filter((r) => str(get(mt, r, "member_id")))
+    .map((r) => {
+      const leave = str(get(mt, r, "leave_plan"));
+      const avail = availableMd(leave, cfg.standard_md);
+      return {
+        rowNumber: r.rowNumber,
+        fields: { leave_day: leave, available_md: avail, leave_note: leaveNoteText(leave, avail), leave_plan: "", leave_plan_note: "" } as Record<string, Cell>,
+      };
+    });
+  await updateCells(env.sheetId, mt, upd);
+  invalidate();
+}
+
+// --------------------------------------------------------------------------- Users
+let usersCache: { at: number; users: UserRecord[]; table: Table } | null = null;
+
+function toUser(t: Table, r: Row): UserRecord {
+  return {
+    user_id: str(get(t, r, "user_id")),
+    full_name: str(get(t, r, "full_name")),
+    email: str(get(t, r, "email")).toLowerCase(),
+    phone: str(get(t, r, "phone")),
+    password_hash: str(get(t, r, "password_hash")),
+    role: (str(get(t, r, "role")) || "member") as UserRecord["role"],
+    member_id: str(get(t, r, "member_id")),
+    must_change_password: bool(get(t, r, "must_change_password")),
+    active: bool(get(t, r, "active")),
+    failed_attempts: num(get(t, r, "failed_attempts")),
+    locked_until: str(get(t, r, "locked_until")),
+    session_version: num(get(t, r, "session_version"), 1),
+    created_at: str(get(t, r, "created_at")),
+    updated_at: str(get(t, r, "updated_at")),
+    last_login_at: str(get(t, r, "last_login_at")),
+  };
+}
+
+export async function readUsers(force = false): Promise<{ users: UserRecord[]; table: Table }> {
+  if (!force && usersCache && Date.now() - usersCache.at < TTL) return usersCache;
+  await ensureSheet(env.sheetId, S.users, USER_COLS, true);
+  const t = (await readTables(env.sheetId, [S.users]))[S.users];
+  await ensureColumns(env.sheetId, t, USER_COLS);
+  const users = t.rows.filter((r) => str(get(t, r, "user_id"))).map((r) => toUser(t, r));
+  usersCache = { at: Date.now(), users, table: t };
+  return usersCache;
+}
+
+export async function updateUser(userId: string, fields: Partial<Record<(typeof USER_COLS)[number], Cell>>) {
+  const { table } = await readUsers(true);
+  const row = table.rows.find((r) => str(get(table, r, "user_id")) === userId);
+  if (!row) throw new HttpError(404, "Không tìm thấy tài khoản");
+  await updateCells(env.sheetId, table, [{ rowNumber: row.rowNumber, fields: { ...fields, updated_at: nowIso() } }]);
+  usersCache = null;
+}
+
+export async function addUser(u: Omit<UserRecord, "created_at" | "updated_at" | "last_login_at">) {
+  const { table } = await readUsers(true);
+  await appendRows(env.sheetId, table, [{ ...u, created_at: nowIso(), updated_at: nowIso(), last_login_at: "" }]);
+  usersCache = null;
+}
+
+export { activeMembers };

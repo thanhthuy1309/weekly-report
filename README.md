@@ -6,10 +6,12 @@ Web nhập liệu cho báo cáo tuần, thay cho việc sửa trực tiếp Goog
 - **Đọc/ghi Sheet:** qua Service Account (Google Sheets API).
 - **Tạo file trên Drive** (ảnh, PPTX, backup tuần): qua Apps Script, chạy dưới tài khoản chủ Drive, vì Service Account không có dung lượng Drive.
 - **Đăng nhập:** chỉ bằng Google. Email Google phải trùng email Admin đã khai báo trong sheet `Users` (ẩn, có bảo vệ). Web không lưu mật khẩu.
-- **Dịch tự động:** Google Gemini. Admin nhập API key ở trang **Tài khoản AI**; key được mã hóa AES-256-GCM (khóa sinh từ `SESSION_SECRET`) và lưu trong sheet ẩn `App_Settings`.
+- **Dịch tự động:** Google Gemini. Admin thêm một hoặc nhiều khóa ở trang **Tài khoản AI**. Khóa được mã hóa AES-256-GCM (khóa sinh từ `SESSION_SECRET`) và lưu trong sheet ẩn `AI_Keys`; model và công tắc *Tự xoay vòng* lưu trong sheet ẩn `App_Settings`.
+  - Tự xoay vòng bật: dùng khóa hiện tại tới khi Google báo hết lượt (429), khóa đó nghỉ tới 0h giờ Mỹ, web chuyển sang khóa kế tiếp. Tắt: chỉ dùng khóa chính ★. Khóa sai bị đánh dấu *Lỗi khóa* và bỏ qua tới khi Kiểm tra lại thành công.
+  - Lưu ý: gom khóa từ nhiều tài khoản miễn phí để vượt hạn mức có thể trái điều khoản Gemini API.
   - Khi lưu: ô KR trống được dịch từ VN (Team Text, vai trò thành viên, tên team). Ở Công việc, tên công việc tiếng Việt được dịch sang tiếng Anh; AI uses và Comment thành dạng `KR / VN` (bỏ qua nếu đã có chữ Hàn).
   - Dịch lỗi hoặc chưa có key thì vẫn lưu bản gốc và hiện cảnh báo.
-  - Đổi `SESSION_SECRET` thì phải nhập lại Gemini key.
+  - Đổi `SESSION_SECRET` thì phải nhập lại các khóa Gemini.
 
 ## 1. Chuẩn bị Google
 

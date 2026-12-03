@@ -1,5 +1,4 @@
 import "server-only";
-import { getAiSettings } from "./aiSettings";
 import { hasHangul, hasVietnamese, translateItems, type TranslateItem } from "./translate";
 
 /**
@@ -13,7 +12,6 @@ interface Job extends TranslateItem {
 async function run(jobs: Job[]): Promise<string | undefined> {
   if (!jobs.length) return;
   try {
-    if (!(await getAiSettings()).apiKey) return "Chưa cấu hình Gemini (Admin › Tài khoản AI) nên chưa tự dịch, đã lưu bản gốc";
     const out = await translateItems(jobs.map(({ text, to }) => ({ text, to })));
     jobs.forEach((j, i) => out[i] && j.apply(out[i]));
   } catch (e) {

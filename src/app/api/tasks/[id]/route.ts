@@ -5,6 +5,7 @@ import { deleteTask, getTask, updateTask } from "@/lib/repo";
 import { callAppsScript } from "@/lib/appsScript";
 import { HttpError } from "@/lib/errors";
 import { taskSchema } from "@/lib/schemas";
+import { autoTranslateTask } from "@/lib/autoTranslate";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -14,8 +15,9 @@ export const PUT = route<Ctx>(async (req, { params }) => {
   const { task, updated_at } = await body(req, z.object({ task: taskSchema, updated_at: z.string().max(40) }));
   const cur = await getTask(id);
   if (!canEditTask(me, cur) || !canEditTask(me, task)) throw new HttpError(403, "Bạn chỉ được sửa công việc của chính mình");
-  await updateTask(id, task, updated_at, me.user_id);
-  return { ok: true };
+  const { task: tr, warning } = await autoTranslateTask(task);
+  await updateTask(id, tr, updated_at, me.user_id);
+  return { ok: true, warning };
 });
 
 export const DELETE = route<Ctx>(async (_req, { params }) => {

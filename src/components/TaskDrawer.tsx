@@ -98,13 +98,15 @@ export function TaskDrawer({ open, task, week, onClose, onSaved }: { open: boole
     try {
       const payload = { task: { ...f, task_name: f.task_name.trim() } };
       if (task) {
-        await api(`/api/tasks/${task.row_id}`, { method: "PUT", body: { ...payload, updated_at: task.updated_at } });
+        const r = await api<{ warning?: string }>(`/api/tasks/${task.row_id}`, { method: "PUT", body: { ...payload, updated_at: task.updated_at } });
         toast("success", "Đã lưu công việc");
+        if (r.warning) toast("warning", r.warning);
         onClose(); // sửa xong thì đóng form
         await onSaved(task.row_id);
       } else {
-        const r = await api<{ row_id: string }>("/api/tasks", { body: payload });
+        const r = await api<{ row_id: string; warning?: string }>("/api/tasks", { body: payload });
         toast("success", "Đã thêm công việc. Bạn có thể upload ảnh sản phẩm ở tab Ảnh.");
+        if (r.warning) toast("warning", r.warning);
         justCreated.current = true;
         await onSaved(r.row_id);
       }
@@ -242,7 +244,7 @@ export function TaskDrawer({ open, task, week, onClose, onSaved }: { open: boole
                 ))}
               </Select>
             </Field>
-            <Field label="Tên công việc" required className="sm:col-span-2">
+            <Field label="Tên công việc" required className="sm:col-span-2" hint="Gõ tiếng Việt được: khi lưu, tự dịch sang tiếng Anh">
               <Input value={f.task_name} onChange={(e) => set("task_name", e.target.value)} maxLength={300} placeholder="VD: Hero Banner component từ ảnh thiết kế" />
             </Field>
             <div className="grid grid-cols-2 gap-3">
@@ -296,10 +298,10 @@ export function TaskDrawer({ open, task, week, onClose, onSaved }: { open: boole
             <Field label="Lĩnh vực AI" className="sm:col-span-2">
               <MultiChips options={week.lists.ai_area} value={f.ai_area} onChange={(v) => set("ai_area", v)} disabled={!editable} />
             </Field>
-            <Field label="Cách dùng AI (AI uses)" className="sm:col-span-2" hint="Sheet AI_Usage tự lấy từ công việc có dùng AI (1 dòng/công việc)">
+            <Field label="Cách dùng AI (AI uses)" className="sm:col-span-2" hint="Gõ tiếng Việt: khi lưu tự thành “KR / VN”. Sheet AI_Usage tự lấy từ đây">
               <Textarea value={f.ai_uses} onChange={(e) => set("ai_uses", e.target.value)} maxLength={2000} rows={2} />
             </Field>
-            <Field label="Nhận xét / vấn đề" className="sm:col-span-2" hint="Hiện ở mục ③ trên slide thành viên">
+            <Field label="Nhận xét / vấn đề" className="sm:col-span-2" hint="Gõ tiếng Việt: khi lưu tự thành “KR / VN”. Hiện ở mục ③ trên slide thành viên">
               <Textarea value={f.comment} onChange={(e) => set("comment", e.target.value)} maxLength={2000} rows={2} />
             </Field>
             <label className="flex items-center gap-2 text-sm sm:col-span-2">

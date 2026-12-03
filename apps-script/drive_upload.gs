@@ -159,7 +159,9 @@ function backupWeek_(p) {
   var copy = DriveApp.getFileById(p.sheetId).makeCopy(p.name, backupFolder);
   var ss = SpreadsheetApp.openById(copy.getId());
   var users = ss.getSheetByName("Users");
-  if (users) ss.deleteSheet(users); // không mang hash mật khẩu vào bản sao lưu
+  if (users) ss.deleteSheet(users); // không mang danh sách tài khoản vào bản sao lưu
+  var settings = ss.getSheetByName("App_Settings");
+  if (settings) ss.deleteSheet(settings); // không mang API key (đã mã hóa) vào bản sao lưu
   // 2. chuyển ảnh tuần này sang thư mục con của Backup
   var sub = backupFolder.createFolder(p.imageSubfolder);
   var it = DriveApp.getFolderById(p.imageFolderId).getFiles();

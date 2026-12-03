@@ -33,12 +33,14 @@ export default function MembersPage() {
   const save = async () => {
     setBusy(true);
     try {
-      if (editing === "new") await api("/api/members", { body: f });
+      let r: { warning?: string } = {};
+      if (editing === "new") r = await api<{ warning?: string }>("/api/members", { body: f });
       else if (editing) {
         const body = mgr ? f : { leave_day: f.leave_day, leave_plan: f.leave_plan, leave_plan_note: f.leave_plan_note };
-        await api(`/api/members/${editing.member_id}`, { method: "PUT", body });
+        r = await api<{ warning?: string }>(`/api/members/${editing.member_id}`, { method: "PUT", body });
       }
       toast("success", "Đã lưu thành viên");
+      if (r.warning) toast("warning", r.warning);
       setEditing(null);
       await reload();
     } catch (e) {

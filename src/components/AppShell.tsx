@@ -3,6 +3,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import {
+  Bot,
   CalendarDays,
   ClipboardList,
   FileDown,
@@ -33,6 +34,7 @@ const NAV: { href: string; label: string; icon: React.ElementType; roles?: Role[
   { href: "/new-week", label: "Tạo tuần mới", icon: RefreshCw, roles: ["admin", "leader"], group: "Quản lý" },
   { href: "/lists", label: "Danh mục", icon: ListChecks, roles: ["admin"], group: "Quản lý" },
   { href: "/users", label: "Tài khoản", icon: UserCog, roles: ["admin"], group: "Quản lý" },
+  { href: "/ai-settings", label: "Tài khoản AI", icon: Bot, roles: ["admin"], group: "Quản lý" },
 ];
 
 export function AppShell({ me, children }: { me: SessionUser; children: React.ReactNode }) {
@@ -112,13 +114,13 @@ export function AppShell({ me, children }: { me: SessionUser; children: React.Re
 
   return (
     <AppContext.Provider value={{ me, week, weekError, reload, loading }}>
-      <div className="min-h-screen lg:pl-64">
+      <div className="min-h-screen overflow-x-clip lg:pl-64">
         <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 lg:block">{sidebar}</aside>
         {open && (
           <div className="fixed inset-0 z-50 lg:hidden">
             <div className="absolute inset-0 bg-navy-900/50" onClick={() => setOpen(false)} />
-            <aside className="relative h-full w-72">{sidebar}</aside>
-            <button onClick={() => setOpen(false)} aria-label="Đóng menu" className="absolute top-4 left-[19rem] rounded bg-white p-1.5">
+            <aside className="relative h-full w-72 max-w-[85vw] overflow-y-auto">{sidebar}</aside>
+            <button onClick={() => setOpen(false)} aria-label="Đóng menu" className="absolute top-4 right-4 rounded bg-white p-1.5">
               <X className="size-5" />
             </button>
           </div>
@@ -130,7 +132,7 @@ export function AppShell({ me, children }: { me: SessionUser; children: React.Re
           <span className="text-sm font-semibold text-navy-800">Weekly Report</span>
           {loading && <Settings2 className="ml-auto size-4 animate-spin text-muted" />}
         </header>
-        <main className="mx-auto max-w-[1400px] px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+        <main className="mx-auto max-w-[1400px] min-w-0 px-3 py-5 sm:px-6 sm:py-6 lg:px-8 lg:py-8">
           {weekError && !week ? (
             <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">
               Không tải được dữ liệu tuần: {weekError}

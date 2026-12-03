@@ -2,7 +2,7 @@
 import { createContext, useCallback, useContext, useState } from "react";
 import { CheckCircle2, AlertTriangle, Info, X } from "lucide-react";
 
-type Kind = "success" | "error" | "info";
+type Kind = "success" | "error" | "info" | "warning";
 interface T {
   id: number;
   kind: Kind;
@@ -15,7 +15,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   const push = useCallback((kind: Kind, text: string) => {
     const id = Date.now() + Math.random();
     setItems((x) => [...x, { id, kind, text }]);
-    setTimeout(() => setItems((x) => x.filter((t) => t.id !== id)), kind === "error" ? 8000 : 4000);
+    setTimeout(() => setItems((x) => x.filter((t) => t.id !== id)), kind === "error" || kind === "warning" ? 8000 : 4000);
   }, []);
   return (
     <Ctx.Provider value={push}>
@@ -29,6 +29,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
           >
             {t.kind === "success" && <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-st-done" />}
             {t.kind === "error" && <AlertTriangle className="mt-0.5 size-4 shrink-0 text-red-600" />}
+            {t.kind === "warning" && <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-500" />}
             {t.kind === "info" && <Info className="mt-0.5 size-4 shrink-0 text-st-progress" />}
             <p className="flex-1 text-ink">{t.text}</p>
             <button aria-label="Đóng" onClick={() => setItems((x) => x.filter((y) => y.id !== t.id))} className="text-muted hover:text-ink">

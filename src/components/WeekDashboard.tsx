@@ -15,11 +15,11 @@ const STATUS_BAR: Record<string, string> = {
 
 function Kpi({ label, sub, value, foot, highlight }: { label: string; sub: string; value: string; foot: string; highlight?: boolean }) {
   return (
-    <div className={cx("rounded-xl border p-4", highlight ? "border-brand-600 bg-brand-600 text-white" : "border-line bg-white")}>
+    <div className={cx("min-w-0 rounded-xl border p-3 sm:p-4", highlight ? "border-brand-600 bg-brand-600 text-white" : "border-line bg-white")}>
       <p className={cx("text-xs font-medium", highlight ? "text-white/90" : "text-muted")}>
         {label} <span className="opacity-70">· {sub}</span>
       </p>
-      <p className={cx("mt-2 text-3xl font-semibold tabular", highlight ? "text-white" : "text-navy-800")}>{value}</p>
+      <p className={cx("mt-1.5 text-2xl font-semibold tabular sm:mt-2 sm:text-3xl", highlight ? "text-white" : "text-navy-800")}>{value}</p>
       <p className={cx("mt-1 text-xs tabular", highlight ? "text-white/80" : "text-muted")}>{foot}</p>
     </div>
   );
@@ -46,7 +46,7 @@ export function WeekDashboard({ week }: { week: WeekData }) {
 
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5 [&>*:last-child:nth-child(odd)]:col-span-2 md:[&>*:last-child:nth-child(odd)]:col-span-1">
         <Kpi label="Công việc" sub="업무" value={`${ts.n}`} foot={`${ts.done} hoàn thành`} />
         <Kpi label="Sản phẩm" sub="산출물" value={fmtQty(ts.qty)} foot="tổng số lượng" />
         <Kpi label="Tổng MD" sub="총 투입 MD" value={ts.md.toFixed(2)} foot={`${ts.members} thành viên`} highlight />
@@ -56,7 +56,70 @@ export function WeekDashboard({ week }: { week: WeekData }) {
 
       <div className="grid gap-6 xl:grid-cols-[1.6fr_1fr]">
         <Card title="Nguồn lực theo thành viên" padded={false}>
-          <div className="overflow-x-auto">
+          {/* Điện thoại: mỗi thành viên một thẻ */}
+          <ul className="divide-y divide-line md:hidden">
+            {rows.map(({ m, s }) => {
+              const over = s.util > 1;
+              return (
+                <li key={m.member_id} className="px-4 py-3">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="truncate font-medium text-ink">{m.name_vn}</p>
+                      <p className="truncate text-xs text-muted">
+                        {m.name_kr} · {m.role_vn}
+                      </p>
+                    </div>
+                    <span className={cx("shrink-0 text-sm tabular", over ? "font-semibold text-red-700" : "text-ink")}>
+                      {over && <XCircle className="mr-1 inline size-4 text-red-600" aria-label="Quá tải" />}
+                      {(s.util * 100).toFixed(0)}%
+                    </span>
+                  </div>
+                  <div className="relative mt-2 h-2 overflow-hidden rounded-full bg-navy-100">
+                    <div className={cx("h-full rounded-full", over ? "bg-red-600" : "bg-navy-800")} style={{ width: `${Math.min(100, (s.util / maxUtil) * 100)}%` }} />
+                    {maxUtil > 1 && <div className="absolute inset-y-0 w-0.5 bg-white" style={{ left: `${100 / maxUtil}%` }} />}
+                  </div>
+                  <dl className="mt-2 grid grid-cols-4 gap-2 text-xs">
+                    <div>
+                      <dt className="text-muted">MD</dt>
+                      <dd className="tabular text-ink">
+                        {s.md.toFixed(2)}/{s.avail.toFixed(2)}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-muted">Việc</dt>
+                      <dd className="tabular text-ink">
+                        {s.done}/{s.n} xong
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-muted">Sản phẩm</dt>
+                      <dd className="tabular text-ink">{fmtQty(s.qty)}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-muted">Dùng AI</dt>
+                      <dd className="tabular text-ink">
+                        {s.ai}/{s.n}
+                      </dd>
+                    </div>
+                  </dl>
+                  {(m.leave_day || s.tools) && (
+                    <p className="mt-1.5 truncate text-[11px] text-muted">
+                      {m.leave_day && `Nghỉ ${m.leave_day}`}
+                      {m.leave_day && s.tools && " · "}
+                      {s.tools}
+                    </p>
+                  )}
+                </li>
+              );
+            })}
+            <li className="flex items-center justify-between bg-brand-50 px-4 py-3 text-sm font-semibold">
+              <span>Tổng team</span>
+              <span className="tabular">
+                {(ts.util * 100).toFixed(0)}% · {ts.md.toFixed(2)}/{ts.avail.toFixed(2)} MD · {ts.done}/{ts.n} xong
+              </span>
+            </li>
+          </ul>
+          <div className="hidden overflow-x-auto md:block">
             <table className="w-full min-w-[720px] text-sm">
               <thead>
                 <tr className="border-b border-line bg-surface text-left text-xs text-muted">

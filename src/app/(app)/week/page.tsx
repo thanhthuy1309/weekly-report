@@ -24,8 +24,9 @@ export default function WeekConfigPage() {
   const save = async () => {
     setBusy(true);
     try {
-      await api("/api/config", { method: "PUT", body: f });
+      const r = await api<{ warning?: string }>("/api/config", { method: "PUT", body: f });
       toast("success", "Đã lưu thông tin tuần");
+      if (r.warning) toast("warning", r.warning);
       await reload();
     } catch (e) {
       toast("error", errMsg(e));

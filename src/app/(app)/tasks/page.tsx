@@ -78,8 +78,8 @@ function TasksInner() {
           )
         }
       />
-      <div className="mb-5 flex flex-wrap gap-3">
-        <Select value={member} onChange={(e) => setMember(e.target.value)} className="w-auto min-w-48" aria-label="Lọc theo thành viên">
+      <div className="mb-5 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:gap-3">
+        <Select value={member} onChange={(e) => setMember(e.target.value)} className="min-w-0 sm:w-auto sm:min-w-48" aria-label="Lọc theo thành viên">
           <option value="">Tất cả thành viên</option>
           {members.map((m) => (
             <option key={m.member_id} value={m.member_id}>
@@ -87,7 +87,7 @@ function TasksInner() {
             </option>
           ))}
         </Select>
-        <Select value={status} onChange={(e) => setStatus(e.target.value)} className="w-auto min-w-44" aria-label="Lọc theo trạng thái">
+        <Select value={status} onChange={(e) => setStatus(e.target.value)} className="min-w-0 sm:w-auto sm:min-w-44" aria-label="Lọc theo trạng thái">
           <option value="">Mọi trạng thái</option>
           {STATUSES.map((s) => (
             <option key={s} value={s}>
@@ -95,7 +95,7 @@ function TasksInner() {
             </option>
           ))}
         </Select>
-        <div className="relative min-w-56 flex-1 sm:max-w-xs">
+        <div className="relative col-span-2 sm:min-w-56 sm:flex-1 sm:max-w-xs">
           <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted" />
           <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Tìm công việc, khách hàng, công cụ…" className="pl-9" />
         </div>

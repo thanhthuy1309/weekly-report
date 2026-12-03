@@ -30,18 +30,64 @@ export function TaskTable({
         const editable = !!onMove && !!canEditMember?.(m.member_id);
         return (
           <section key={m.member_id} className="overflow-hidden rounded-xl border border-line bg-white">
-            <header className="flex items-center justify-between border-b border-line bg-surface px-4 py-2.5">
-              <div>
+            <header className="flex items-center justify-between gap-2 border-b border-line bg-surface px-4 py-2.5">
+              <div className="min-w-0 truncate">
                 <span className="text-sm font-semibold text-navy-800">{m.name_vn}</span>
                 <span className="ml-2 text-xs text-muted">
                   {m.name_kr} · {m.member_id}
                 </span>
               </div>
-              <span className="text-xs text-muted tabular">
+              <span className="shrink-0 text-xs text-muted tabular">
                 {list.length} việc · {list.reduce((s, t) => s + t.md, 0).toFixed(2)} MD
               </span>
             </header>
-            <div className="overflow-x-auto">
+            {/* Điện thoại: danh sách thẻ, chạm để mở */}
+            <ul className="divide-y divide-line md:hidden">
+              {list.map((t, i) => {
+                const img = resolveImageId(t, week);
+                return (
+                  <li key={t.row_id} className="flex items-start gap-2 px-4 py-3">
+                    <button type="button" onClick={() => onOpen?.(t)} className="min-w-0 flex-1 text-left">
+                      <p className="text-sm font-medium text-ink">
+                        <span className="mr-1.5 text-muted tabular">{t.task_no}.</span>
+                        {t.task_name}
+                        {t.highlight && <Star className="ml-1.5 inline size-3.5 fill-brand-500 text-brand-500" aria-label="Highlight" />}
+                      </p>
+                      <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
+                        <StatusBadge status={t.status} />
+                        <span className="tabular">{t.period}</span>
+                        <span className="tabular">· {t.md.toFixed(2)} MD</span>
+                        {t.client && <span>· {t.client}</span>}
+                        {t.ai_used && <Sparkles className="size-3.5 text-brand-500" aria-label="Có dùng AI" />}
+                        {img ? <ImageIcon className="size-3.5 text-st-done" aria-label="Có ảnh" /> : <ImageOff className="size-3.5 text-amber-600" aria-label="Thiếu ảnh" />}
+                      </div>
+                      {t.comment && <p className="mt-1 line-clamp-2 text-xs text-muted">{t.comment}</p>}
+                    </button>
+                    {editable && (
+                      <div className="flex shrink-0 flex-col">
+                        <button
+                          aria-label="Lên"
+                          disabled={i === 0 || busyMember === m.member_id}
+                          onClick={() => onMove!(m.member_id, t.row_id, -1)}
+                          className="rounded p-2 text-muted hover:bg-navy-100 hover:text-ink disabled:opacity-30"
+                        >
+                          <ArrowUp className="size-4" />
+                        </button>
+                        <button
+                          aria-label="Xuống"
+                          disabled={i === list.length - 1 || busyMember === m.member_id}
+                          onClick={() => onMove!(m.member_id, t.row_id, 1)}
+                          className="rounded p-2 text-muted hover:bg-navy-100 hover:text-ink disabled:opacity-30"
+                        >
+                          <ArrowDown className="size-4" />
+                        </button>
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+            <div className="hidden overflow-x-auto md:block">
               <table className="w-full min-w-[860px] text-sm">
                 <thead>
                   <tr className="text-left text-xs text-muted">

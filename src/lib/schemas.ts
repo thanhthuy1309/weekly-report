@@ -24,13 +24,6 @@ export const taskSchema = z
   })
   .refine((t) => DAY_CODES.indexOf(t.end) >= DAY_CODES.indexOf(t.start), { message: "Ngày kết thúc không được trước ngày bắt đầu", path: ["end"] });
 
-export const aiSchema = z.object({
-  area: text(300),
-  ai_tool: text(200),
-  usage: text(2000),
-  effect: text(500),
-});
-
 export const memberSchema = z.object({
   name_kr: text(100).pipe(z.string().min(1, "Tên KR bắt buộc")),
   name_vn: text(100).pipe(z.string().min(1, "Tên VN bắt buộc")),

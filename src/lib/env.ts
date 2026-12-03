@@ -47,7 +47,4 @@ export const env = {
   get appUrl() {
     return (process.env.APP_URL ?? "").replace(/\/+$/, "");
   },
-  get anthropicModel() {
-    return process.env.ANTHROPIC_MODEL || "claude-opus-5-5";
-  },
 };

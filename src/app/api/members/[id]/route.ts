@@ -3,6 +3,7 @@ import { body, route } from "@/lib/http";
 import { isManager, requireUser } from "@/lib/auth";
 import { updateMemberLeave, upsertMember } from "@/lib/repo";
 import { memberSchema } from "@/lib/schemas";
+import { fillKr } from "@/lib/autoTranslate";
 import { HttpError } from "@/lib/errors";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -11,8 +12,9 @@ export const PUT = route<Ctx>(async (req, { params }) => {
   const me = await requireUser();
   const { id } = await params;
   if (isManager(me)) {
-    await upsertMember(id, await body(req, memberSchema));
-    return { ok: true };
+    const { data, warning } = await fillKr(await body(req, memberSchema), [["role_kr", "role_vn"]]);
+    await upsertMember(id, data);
+    return { ok: true, warning };
   }
   // Member: chỉ sửa ngày nghỉ của chính mình
   if (me.member_id !== id) throw new HttpError(403, "Bạn chỉ được sửa ngày nghỉ của chính mình");

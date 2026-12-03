@@ -78,8 +78,9 @@ export default function TeamTextPage() {
   const save = async () => {
     setBusy(true);
     try {
-      await api("/api/team-text", { method: "PUT", body: { rows: toRows(s) } });
+      const r = await api<{ warning?: string }>("/api/team-text", { method: "PUT", body: { rows: toRows(s) } });
       toast("success", "Đã lưu Team Text");
+      if (r.warning) toast("warning", r.warning);
       await reload();
     } catch (e) {
       toast("error", errMsg(e));

@@ -16,7 +16,7 @@ export const Button = forwardRef<
       disabled={disabled || loading}
       className={cx(
         "inline-flex items-center justify-center gap-2 rounded-md font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50",
-        size === "sm" ? "h-8 px-3 text-xs" : "h-9 px-4 text-sm",
+        size === "sm" ? "h-8 px-3 text-xs" : "h-10 px-4 text-sm sm:h-9",
         variant === "primary" && "bg-navy-800 text-white hover:bg-navy-700",
         variant === "accent" && "bg-brand-500 text-white hover:bg-brand-600",
         variant === "secondary" && "border border-line bg-white text-ink hover:bg-navy-50",
@@ -32,10 +32,10 @@ export const Button = forwardRef<
   );
 });
 
-const field = "w-full rounded-md border border-line bg-white px-3 text-sm text-ink placeholder:text-muted/70 focus:border-navy-500 focus:outline-none focus:ring-2 focus:ring-navy-100 disabled:bg-surface disabled:text-muted";
+const field = "w-full rounded-md border border-line bg-white px-3 text-base text-ink sm:text-sm placeholder:text-muted/70 focus:border-navy-500 focus:outline-none focus:ring-2 focus:ring-navy-100 disabled:bg-surface disabled:text-muted";
 
 export const Input = forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement>>(function Input({ className, ...rest }, ref) {
-  return <input ref={ref} className={cx(field, "h-9", className)} {...rest} />;
+  return <input ref={ref} className={cx(field, "h-10 sm:h-9", className)} {...rest} />;
 });
 
 export const Textarea = forwardRef<HTMLTextAreaElement, React.TextareaHTMLAttributes<HTMLTextAreaElement>>(function Textarea({ className, ...rest }, ref) {
@@ -44,7 +44,7 @@ export const Textarea = forwardRef<HTMLTextAreaElement, React.TextareaHTMLAttrib
 
 export function Select({ className, children, ...rest }: React.SelectHTMLAttributes<HTMLSelectElement>) {
   return (
-    <select className={cx(field, "h-9 pr-8", className)} {...rest}>
+    <select className={cx(field, "h-10 pr-8 sm:h-9", className)} {...rest}>
       {children}
     </select>
   );
@@ -66,14 +66,14 @@ export function Field({ label, hint, error, children, className, required }: { l
 
 export function Card({ title, actions, children, className, padded = true }: { title?: React.ReactNode; actions?: React.ReactNode; children: React.ReactNode; className?: string; padded?: boolean }) {
   return (
-    <section className={cx("rounded-xl border border-line bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)]", className)}>
+    <section className={cx("min-w-0 rounded-xl border border-line bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)]", className)}>
       {(title || actions) && (
-        <header className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-3">
+        <header className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3 sm:px-5">
           {typeof title === "string" ? <h2 className="text-sm font-semibold text-navy-800">{title}</h2> : title}
           {actions && <div className="flex items-center gap-2">{actions}</div>}
         </header>
       )}
-      <div className={padded ? "p-5" : ""}>{children}</div>
+      <div className={padded ? "p-4 sm:p-5" : ""}>{children}</div>
     </section>
   );
 }
@@ -81,8 +81,8 @@ export function Card({ title, actions, children, className, padded = true }: { t
 export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: React.ReactNode; actions?: React.ReactNode }) {
   return (
     <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
-      <div>
-        <h1 className="text-xl font-semibold text-navy-800">{title}</h1>
+      <div className="min-w-0">
+        <h1 className="text-lg font-semibold text-navy-800 sm:text-xl">{title}</h1>
         {subtitle && <p className="mt-1 text-sm text-muted">{subtitle}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
@@ -136,15 +136,15 @@ export function Drawer({ open, onClose, title, children, footer, wide }: { open:
   return (
     <div className="fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true" aria-label={title}>
       <div className="absolute inset-0 bg-navy-900/40" onClick={onClose} />
-      <div className={cx("relative flex h-full w-full flex-col bg-white shadow-2xl", wide ? "max-w-3xl" : "max-w-xl")}>
-        <div className="flex items-center justify-between border-b border-line px-5 py-4">
-          <h2 className="text-base font-semibold text-navy-800">{title}</h2>
+      <div className={cx("relative flex h-dvh w-full flex-col bg-white shadow-2xl", wide ? "max-w-3xl" : "max-w-xl")}>
+        <div className="flex items-center justify-between border-b border-line px-4 py-3 sm:px-5 sm:py-4">
+          <h2 className="truncate text-base font-semibold text-navy-800">{title}</h2>
           <button onClick={onClose} aria-label="Đóng" className="rounded p-1 text-muted hover:bg-navy-50 hover:text-ink">
             <X className="size-5" />
           </button>
         </div>
-        <div className="flex-1 overflow-y-auto p-5">{children}</div>
-        {footer && <div className="flex justify-end gap-2 border-t border-line bg-surface px-5 py-3">{footer}</div>}
+        <div className="flex-1 overflow-y-auto p-4 sm:p-5">{children}</div>
+        {footer && <div className="flex flex-wrap justify-end gap-2 border-t border-line bg-surface px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-5">{footer}</div>}
       </div>
     </div>
   );
@@ -161,7 +161,7 @@ export function Modal({ open, onClose, title, children, footer }: { open: boolea
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label={title}>
       <div className="absolute inset-0 bg-navy-900/40" onClick={onClose} />
-      <div className="relative w-full max-w-md rounded-xl bg-white shadow-2xl">
+      <div className="relative max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-xl bg-white shadow-2xl">
         <div className="border-b border-line px-5 py-4">
           <h2 className="text-base font-semibold text-navy-800">{title}</h2>
         </div>

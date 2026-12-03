@@ -6,7 +6,10 @@ Web nhập liệu cho báo cáo tuần, thay cho việc sửa trực tiếp Goog
 - **Đọc/ghi Sheet:** qua Service Account (Google Sheets API).
 - **Tạo file trên Drive** (ảnh, PPTX, backup tuần): qua Apps Script, chạy dưới tài khoản chủ Drive, vì Service Account không có dung lượng Drive.
 - **Đăng nhập:** chỉ bằng Google. Email Google phải trùng email Admin đã khai báo trong sheet `Users` (ẩn, có bảo vệ). Web không lưu mật khẩu.
-- **Dịch VN→KR:** Claude API. Model mặc định `claude-opus-5-5`, đổi bằng biến `ANTHROPIC_MODEL`.
+- **Dịch tự động:** Google Gemini. Admin nhập API key ở trang **Tài khoản AI**; key được mã hóa AES-256-GCM (khóa sinh từ `SESSION_SECRET`) và lưu trong sheet ẩn `App_Settings`.
+  - Khi lưu: ô KR trống được dịch từ VN (Team Text, vai trò thành viên, tên team). Ở Công việc, tên công việc tiếng Việt được dịch sang tiếng Anh; AI uses và Comment thành dạng `KR / VN` (bỏ qua nếu đã có chữ Hàn).
+  - Dịch lỗi hoặc chưa có key thì vẫn lưu bản gốc và hiện cảnh báo.
+  - Đổi `SESSION_SECRET` thì phải nhập lại Gemini key.
 
 ## 1. Chuẩn bị Google
 
@@ -85,7 +88,6 @@ npm run dev                    # http://localhost:3000
 | `SESSION_SECRET` | Khóa ký cookie đăng nhập (≥ 32 ký tự) |
 | `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | OAuth Client cho nút "Đăng nhập bằng Google" (mục 1.4) |
 | `APP_URL` | Tùy chọn: địa chỉ gốc cố định, ví dụ `https://weekly-report.vercel.app` |
-| `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | Dịch VN→KR. Mặc định `claude-opus-5-5`; đặt `claude-haiku-5-5` nếu muốn rẻ và nhanh hơn |
 
 Đổi `SESSION_SECRET` sẽ đăng xuất mọi người.
 
@@ -97,7 +99,7 @@ npm run dev                    # http://localhost:3000
 | Thêm/sửa công việc của mình, ngày nghỉ của mình | ✓ | ✓ | ✓ |
 | Sửa công việc của mọi người, thành viên, Team Text, thông tin tuần | ✓ | ✓ | |
 | Xuất PPTX, tạo tuần mới | ✓ | ✓ | |
-| Danh mục, tài khoản | ✓ | | |
+| Danh mục, tài khoản, Tài khoản AI | ✓ | | |
 
 ## 5. Cấu trúc
 

@@ -243,8 +243,7 @@ export function computeWarnings(args: {
   for (const t of tasks) {
     const has = (t.image_file_id && imageIds.has(t.image_file_id)) || imageKeys.has(normImageKey(t.image_path));
     if (!has) out.push({ level: "warn", text: `#${t.task_no} ${t.task_name}: chưa có ảnh sản phẩm` });
-    if (t.ai_used && !aiUsages.some((a) => a.task_row_id === t.row_id || (a.member_id === t.member_id && a.task_no === t.task_no)))
-      out.push({ level: "info", text: `#${t.task_no} ${t.task_name}: có dùng AI nhưng chưa có AI Usage` });
+    if (t.ai_used && !t.ai_uses.trim()) out.push({ level: "info", text: `#${t.task_no} ${t.task_name}: có dùng AI nhưng chưa ghi cách dùng AI` });
   }
   for (const a of aiUsages) {
     const ok = tasks.some((t) => t.row_id === a.task_row_id || (t.member_id === a.member_id && t.task_no === a.task_no));
@@ -256,7 +255,7 @@ export function computeWarnings(args: {
   return out;
 }
 
-/** Gộp AI Usage để hiển thị trên slide: dòng thật + dòng dựng từ Tasks cho task dùng AI chưa có AI Usage. */
+/** AI Usage cho slide: mỗi task có dùng AI = 1 dòng, dựng từ Tasks (giống công thức sheet AI_Usage). aiUsages để tương thích, hiện luôn rỗng. */
 export function effectiveAiRows(tasks: Task[], aiUsages: AiUsage[], aiToolNames: string[]) {
   const rows: { member_id: string; no: number; area: string; tool: string; usage: string; effect: string }[] = [];
   for (const a of aiUsages) {
@@ -267,7 +266,7 @@ export function effectiveAiRows(tasks: Task[], aiUsages: AiUsage[], aiToolNames:
     if (!t.ai_used) continue;
     if (rows.some((r) => r.member_id === t.member_id && r.no === t.task_no)) continue;
     const tool = aiToolNames.filter((n) => t.tools.toLowerCase().includes(n.toLowerCase())).join(", ");
-    const g = +t.ai_effect_md.toFixed(4);
+    const g = +t.ai_effect_md.toFixed(2); // công thức Sheet làm tròn 2 chữ số
     const eff = t.ai_effect_md ? `${g} MD 절감 / Tiết kiệm ${g} MD` : "";
     rows.push({ member_id: t.member_id, no: t.task_no, area: t.ai_area, tool, usage: t.ai_uses, effect: eff });
   }

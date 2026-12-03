@@ -12,6 +12,13 @@ export interface Table {
   sheet: string;
   header: string[];
   rows: Row[];
+  /** Ô đang chứa công thức, khóa "số dòng:chỉ số cột" (chỉ có khi đọc với formulas). */
+  formulas?: Set<string>;
+}
+
+export function isFormula(t: Table, rowNumber: number, col: string | number): boolean {
+  const i = typeof col === "number" ? col : colIndex(t, col);
+  return i >= 0 && !!t.formulas?.has(`${rowNumber}:${i}`);
 }
 
 export function colLetter(index0: number): string {
@@ -27,8 +34,11 @@ export function colLetter(index0: number): string {
 
 const q = (sheet: string) => `'${sheet.replace(/'/g, "''")}'`;
 
-/** Đọc nhiều sheet trong 1 lần gọi. Sheet không tồn tại -> trả về bảng rỗng. */
-export async function readTables(spreadsheetId: string, names: string[]): Promise<Record<string, Table>> {
+/**
+ * Đọc nhiều sheet trong 1 lần gọi. Sheet không tồn tại -> trả về bảng rỗng.
+ * withFormulas: các sheet cần biết ô nào là công thức (để không ghi đè công thức của Sheet gốc).
+ */
+export async function readTables(spreadsheetId: string, names: string[], withFormulas: string[] = []): Promise<Record<string, Table>> {
   const titles = await sheetTitles(spreadsheetId);
   const exist = names.filter((n) => titles.has(n));
   const out: Record<string, Table> = {};
@@ -49,7 +59,80 @@ export async function readTables(spreadsheetId: string, names: string[]): Promis
       rows: values.slice(1).map((v, j) => ({ rowNumber: j + 2, values: v })),
     };
   });
+  const fNames = exist.filter((n) => withFormulas.includes(n));
+  if (fNames.length) {
+    const fr = await sheetsApi().spreadsheets.values.batchGet({
+      spreadsheetId,
+      ranges: fNames.map((n) => `${q(n)}!A1:ZZ`),
+      valueRenderOption: "FORMULA",
+    });
+    fr.data.valueRanges?.forEach((vr, k) => {
+      const set = new Set<string>();
+      (vr.values ?? []).forEach((row, r) => r > 0 && row.forEach((c, i) => typeof c === "string" && c.startsWith("=") && set.add(`${r + 1}:${i}`)));
+      out[fNames[k]].formulas = set;
+      // dòng chỉ có công thức (chưa có giá trị) vẫn phải có trong rows để ghi vào được
+      const t = out[fNames[k]];
+      const have = new Set(t.rows.map((x) => x.rowNumber));
+      for (let r = 2; r <= (vr.values?.length ?? 0); r++) if (!have.has(r)) t.rows.push({ rowNumber: r, values: [] });
+      t.rows.sort((a, b) => a.rowNumber - b.rowNumber);
+    });
+  }
   return out;
+}
+
+/** Hai giá trị ô có coi là như nhau không (so sánh lỏng: số, chữ, TRUE/FALSE). */
+export function sameCell(a: Cell, b: Cell): boolean {
+  if (typeof a === "boolean" || typeof b === "boolean") return bool(a) === bool(b) && str(a) !== "" && str(b) !== "";
+  if (typeof a === "number" || typeof b === "number") return num(a, NaN) === num(b, NaN);
+  return str(a) === str(b);
+}
+
+/**
+ * Bỏ khỏi danh sách cập nhật những ô đang là công thức:
+ * - mặc định: không bao giờ ghi đè công thức;
+ * - allowOverride(col, value, row): trả true để vẫn ghi (vd người dùng tự nhập MD khác công thức).
+ */
+export function keepFormulas(
+  t: Table,
+  updates: { rowNumber: number; fields: Record<string, Cell> }[],
+  allowOverride?: (col: string, value: Cell, rowNumber: number) => boolean,
+) {
+  return updates
+    .map((u) => {
+      const fields: Record<string, Cell> = {};
+      for (const [k, v] of Object.entries(u.fields)) {
+        if (isFormula(t, u.rowNumber, k) && !allowOverride?.(k, v, u.rowNumber)) continue;
+        fields[k] = v;
+      }
+      return { rowNumber: u.rowNumber, fields };
+    })
+    .filter((u) => Object.keys(u.fields).length);
+}
+
+/**
+ * Xóa dữ liệu từ dòng 2 trở xuống nhưng GIỮ NGUYÊN công thức (dùng khi sang tuần mới).
+ * Đọc dạng FORMULA rồi ghi lại: ô công thức giữ nguyên, ô giá trị thành rỗng.
+ */
+export async function clearKeepFormulas(spreadsheetId: string, sheet: string, cols = "A:ZZ") {
+  const [c1, c2] = cols.split(":");
+  const res = await sheetsApi().spreadsheets.values.get({ spreadsheetId, range: `${q(sheet)}!${c1}2:${c2}`, valueRenderOption: "FORMULA" });
+  const rows = (res.data.values ?? []) as Cell[][];
+  if (!rows.length) return;
+  const width = Math.max(...rows.map((r) => r.length));
+  const values = rows.map((r) => Array.from({ length: width }, (_, i) => (typeof r[i] === "string" && String(r[i]).startsWith("=") ? r[i] : "")));
+  await sheetsApi().spreadsheets.values.update({
+    spreadsheetId,
+    range: `${q(sheet)}!${c1}2`,
+    valueInputOption: "USER_ENTERED",
+    requestBody: { values },
+  });
+}
+
+/** YYYY-MM-DD -> số ngày kiểu Google Sheets (để công thức ISNUMBER/WEEKDAY hiểu là ngày). */
+export function isoToSerial(iso: string): number | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!m) return null;
+  return Math.round((Date.UTC(+m[1], +m[2] - 1, +m[3]) - Date.UTC(1899, 11, 30)) / 86400000);
 }
 
 /** Tìm cột theo tên (không phân biệt hoa thường). */

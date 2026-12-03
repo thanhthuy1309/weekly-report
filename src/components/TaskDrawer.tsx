@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import imageCompression from "browser-image-compression";
-import { ImageUp, Plus, Trash2 } from "lucide-react";
+import { ImageUp, Trash2 } from "lucide-react";
 import { api, canEdit, errMsg, isManager, uploadToAppsScript, useApp } from "@/lib/client";
 import { activeMembers, isAiUsed, mdDays, periodText, resolveImageId } from "@/lib/calc";
 import { DAY_CODES, STATUSES, type Task, type WeekData } from "@/lib/types";
@@ -23,12 +23,6 @@ interface FormState {
   ai_uses: string;
   highlight: boolean;
   comment: string;
-}
-interface AiForm {
-  area: string;
-  ai_tool: string;
-  usage: string;
-  effect: string;
 }
 
 function initial(task: Task | null, memberId: string): FormState {
@@ -59,8 +53,7 @@ export function TaskDrawer({ open, task, week, onClose, onSaved }: { open: boole
   const defaultMember = me.member_id && members.some((m) => m.member_id === me.member_id) ? me.member_id : (members[0]?.member_id ?? "");
   const [f, setF] = useState<FormState>(() => initial(task, defaultMember));
   const [mdTouched, setMdTouched] = useState(!!task);
-  const [ai, setAi] = useState<AiForm[]>([]);
-  const [tab, setTab] = useState<"info" | "ai" | "image">("info");
+  const [tab, setTab] = useState<"info" | "image">("info");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [confirmDel, setConfirmDel] = useState(false);
@@ -71,7 +64,6 @@ export function TaskDrawer({ open, task, week, onClose, onSaved }: { open: boole
     if (!open) return;
     setF(initial(task, defaultMember));
     setMdTouched(!!task);
-    setAi(task ? week.aiUsages.filter((a) => a.task_row_id === task.row_id).map(({ area, ai_tool, usage, effect }) => ({ area, ai_tool, usage, effect })) : []);
     if (justCreated.current) {
       justCreated.current = false;
       setTab("image"); // vừa thêm xong -> chuyển sang upload ảnh
@@ -104,10 +96,11 @@ export function TaskDrawer({ open, task, week, onClose, onSaved }: { open: boole
     if (!f.member_id) return setErr("Chọn thành viên");
     setBusy(true);
     try {
-      const payload = { task: { ...f, task_name: f.task_name.trim() }, ai: ai.filter((a) => a.area || a.ai_tool || a.usage || a.effect) };
+      const payload = { task: { ...f, task_name: f.task_name.trim() } };
       if (task) {
         await api(`/api/tasks/${task.row_id}`, { method: "PUT", body: { ...payload, updated_at: task.updated_at } });
         toast("success", "Đã lưu công việc");
+        onClose(); // sửa xong thì đóng form
         await onSaved(task.row_id);
       } else {
         const r = await api<{ row_id: string }>("/api/tasks", { body: payload });
@@ -181,7 +174,6 @@ export function TaskDrawer({ open, task, week, onClose, onSaved }: { open: boole
 
   const tabs: [typeof tab, string][] = [
     ["info", "Thông tin"],
-    ["ai", `AI Usage${ai.length ? ` (${ai.length})` : ""}`],
     ["image", "Ảnh"],
   ];
 
@@ -304,7 +296,7 @@ export function TaskDrawer({ open, task, week, onClose, onSaved }: { open: boole
             <Field label="Lĩnh vực AI" className="sm:col-span-2">
               <MultiChips options={week.lists.ai_area} value={f.ai_area} onChange={(v) => set("ai_area", v)} disabled={!editable} />
             </Field>
-            <Field label="Cách dùng AI (AI uses)" className="sm:col-span-2">
+            <Field label="Cách dùng AI (AI uses)" className="sm:col-span-2" hint="Sheet AI_Usage tự lấy từ công việc có dùng AI (1 dòng/công việc)">
               <Textarea value={f.ai_uses} onChange={(e) => set("ai_uses", e.target.value)} maxLength={2000} rows={2} />
             </Field>
             <Field label="Nhận xét / vấn đề" className="sm:col-span-2" hint="Hiện ở mục ③ trên slide thành viên">
@@ -315,50 +307,6 @@ export function TaskDrawer({ open, task, week, onClose, onSaved }: { open: boole
               Highlight: ưu tiên đưa vào &quot;Kết quả chính&quot; trên slide Team Summary (khi DONE)
             </label>
           </fieldset>
-        )}
-
-        {tab === "ai" && (
-          <div className="space-y-4">
-            <p className="text-xs text-muted">Mỗi dòng là một lần dùng AI cho công việc này (hiện ở bảng ② trên slide). Nếu để trống, slide tự dựng một dòng từ tab Thông tin.</p>
-            {ai.map((a, i) => (
-              <fieldset key={i} disabled={!editable} className="grid gap-3 rounded-lg border border-line p-4 sm:grid-cols-2">
-                <Field label="Lĩnh vực">
-                  <Select value={a.area} onChange={(e) => setAi((x) => x.map((y, j) => (j === i ? { ...y, area: e.target.value } : y)))}>
-                    <option value="">—</option>
-                    {week.lists.ai_area.map((o) => (
-                      <option key={o}>{o}</option>
-                    ))}
-                  </Select>
-                </Field>
-                <Field label="Công cụ AI">
-                  <Select value={a.ai_tool} onChange={(e) => setAi((x) => x.map((y, j) => (j === i ? { ...y, ai_tool: e.target.value } : y)))}>
-                    <option value="">—</option>
-                    {[...new Set([...week.lists.ai_tools, a.ai_tool].filter(Boolean))].map((o) => (
-                      <option key={o}>{o}</option>
-                    ))}
-                  </Select>
-                </Field>
-                <Field label="Nội dung sử dụng" className="sm:col-span-2">
-                  <Textarea rows={2} value={a.usage} onChange={(e) => setAi((x) => x.map((y, j) => (j === i ? { ...y, usage: e.target.value } : y)))} />
-                </Field>
-                <Field label="Hiệu quả (MD tiết kiệm…)" className="sm:col-span-2">
-                  <Input value={a.effect} onChange={(e) => setAi((x) => x.map((y, j) => (j === i ? { ...y, effect: e.target.value } : y)))} />
-                </Field>
-                {editable && (
-                  <div className="sm:col-span-2">
-                    <Button size="sm" variant="ghost" icon={<Trash2 className="size-3.5" />} onClick={() => setAi((x) => x.filter((_, j) => j !== i))}>
-                      Bỏ dòng này
-                    </Button>
-                  </div>
-                )}
-              </fieldset>
-            ))}
-            {editable && (
-              <Button size="sm" icon={<Plus className="size-3.5" />} onClick={() => setAi((x) => [...x, { area: f.ai_area.split(",")[0]?.trim() ?? "", ai_tool: "", usage: "", effect: "" }])}>
-                Thêm dòng AI Usage
-              </Button>
-            )}
-          </div>
         )}
 
         {tab === "image" && task && (
@@ -423,7 +371,7 @@ export function TaskDrawer({ open, task, week, onClose, onSaved }: { open: boole
           </>
         }
       >
-        Xóa <b>{task?.task_name}</b> cùng các dòng AI Usage của nó. Ảnh trên Drive được chuyển vào thùng rác (khôi phục được trong 30 ngày).
+        Xóa <b>{task?.task_name}</b> Ảnh trên Drive được chuyển vào thùng rác (khôi phục được trong 30 ngày).
       </Modal>
     </>
   );

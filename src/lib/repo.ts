@@ -6,14 +6,18 @@ import {
   appendRows,
   bool,
   clearBody,
+  clearKeepFormulas,
   colIndex,
   colLetter,
-  deleteRows,
   ensureColumns,
   ensureSheet,
   get,
+  isFormula,
+  isoToSerial,
+  keepFormulas,
   num,
   readTables,
+  sameCell,
   serialToIso,
   str,
   updateCells,
@@ -28,12 +32,12 @@ import {
   deriveWeek,
   isAiUsed,
   leaveNoteText,
+  mdDays,
   periodText,
   renumberTasks,
 } from "./calc";
 import { AI_AREA_VALUES, DAY_CODES, STATUSES } from "./types";
 import type {
-  AiUsage,
   BackupWeek,
   DriveImage,
   Lists,
@@ -62,8 +66,11 @@ const S = {
 } as const;
 
 const TASK_NEW_COLS = ["row_id", "updated_at", "updated_by", "image_file_id"];
-const AI_NEW_COLS = ["row_id", "task_row_id", "updated_at"];
 const MEMBER_NEW_COLS = ["active", "sort_order"];
+/** Cột Tasks do công thức của Sheet gốc tính: có công thức thì không bao giờ ghi đè. */
+const TASK_DERIVED = new Set(["period", "ai_used", "member_name (auto)", "check (auto)"]);
+/** Sheet cần biết ô nào là công thức. AI_Usage tính hoàn toàn bằng công thức nên web không ghi vào. */
+const FORMULA_SHEETS = ["Tasks", "Members", "Config"];
 export const USER_COLS = [
   "user_id",
   "full_name",
@@ -129,20 +136,6 @@ function toTask(t: Table, r: Row): Task {
     image_file_id: str(get(t, r, "image_file_id")),
     updated_at: str(get(t, r, "updated_at")),
     updated_by: str(get(t, r, "updated_by")),
-  };
-}
-
-function toAi(t: Table, r: Row): AiUsage {
-  return {
-    row_id: str(get(t, r, "row_id")),
-    task_row_id: str(get(t, r, "task_row_id")),
-    member_id: str(get(t, r, "member_id")),
-    task_no: num(get(t, r, "task_no")),
-    area: str(get(t, r, "area")),
-    ai_tool: str(get(t, r, "ai_tool")),
-    usage: str(get(t, r, "usage")),
-    effect: str(get(t, r, "effect")),
-    updated_at: str(get(t, r, "updated_at")),
   };
 }
 
@@ -260,7 +253,7 @@ interface Raw {
 }
 
 async function loadRaw(fileId: string, readOnly: boolean): Promise<Raw> {
-  const tables = await readTables(fileId, [S.tasks, S.ai, S.members, S.config, S.text, S.lists]);
+  const tables = await readTables(fileId, [S.tasks, S.members, S.config, S.text, S.lists], readOnly ? [] : FORMULA_SHEETS);
   if (!readOnly) await ensureSchema(fileId, tables);
   const config = readConfig(tables[S.config]);
   const mt = tables[S.members];
@@ -269,8 +262,8 @@ async function loadRaw(fileId: string, readOnly: boolean): Promise<Raw> {
     .map((r, i) => toMember(mt, r, config.standard_md, i));
   const tt = tables[S.tasks];
   const tasks = tt.rows.filter((r) => isRealTaskRow(tt, r)).map((r) => toTask(tt, r));
-  const at = tables[S.ai];
-  const aiUsages = at.rows.filter((r) => str(get(at, r, "member_id"))).map((r) => toAi(at, r));
+  // AI Usage: mỗi task có dùng AI = 1 dòng, tính từ chính Tasks (giống công thức sheet AI_Usage)
+  const aiUsages: WeekData["aiUsages"] = [];
   const xt = tables[S.text];
   const teamText: TeamTextRow[] = xt.rows
     .map((r) => ({ key: str(r.values[0] ?? null), kr: str(r.values[1] ?? null), vn: str(r.values[2] ?? null) }))
@@ -278,13 +271,6 @@ async function loadRaw(fileId: string, readOnly: boolean): Promise<Raw> {
   const lists = readLists(tables[S.lists]);
   const imageFolderId = readOnly ? config.image_folder_id || env.imageFolderId : env.imageFolderId;
   const images = await listImages(imageFolderId);
-  // Gắn task_row_id cho AI Usage cũ (chỉ có member_id + task_no)
-  for (const a of aiUsages) {
-    if (!a.task_row_id) {
-      const t = tasks.find((x) => x.member_id === a.member_id && x.task_no === a.task_no);
-      if (t) a.task_row_id = t.row_id;
-    }
-  }
   return {
     tables,
     week: { fileId, readOnly, config, members, tasks, aiUsages, teamText, lists, images, imageFolderId },
@@ -295,8 +281,6 @@ async function loadRaw(fileId: string, readOnly: boolean): Promise<Raw> {
 async function ensureSchema(fileId: string, tables: Record<string, Table>) {
   const tt = tables[S.tasks];
   await ensureColumns(fileId, tt, TASK_NEW_COLS);
-  const at = tables[S.ai];
-  await ensureColumns(fileId, at, AI_NEW_COLS);
   await ensureColumns(fileId, tables[S.members], MEMBER_NEW_COLS);
   const upd: { rowNumber: number; fields: Record<string, Cell> }[] = [];
   for (const r of tt.rows) {
@@ -307,15 +291,6 @@ async function ensureSchema(fileId: string, tables: Record<string, Table>) {
     }
   }
   await updateCells(fileId, tt, upd);
-  const upd2: { rowNumber: number; fields: Record<string, Cell> }[] = [];
-  for (const r of at.rows) {
-    if (str(get(at, r, "member_id")) && !str(get(at, r, "row_id"))) {
-      const id = randomUUID();
-      upd2.push({ rowNumber: r.rowNumber, fields: { row_id: id } });
-      r.values[colIndex(at, "row_id")] = id;
-    }
-  }
-  await updateCells(fileId, at, upd2);
 }
 
 export async function loadWeek(fileId?: string): Promise<WeekData> {
@@ -352,13 +327,6 @@ export interface TaskInput {
   comment: string;
 }
 
-export interface AiInput {
-  area: string;
-  ai_tool: string;
-  usage: string;
-  effect: string;
-}
-
 function taskFields(t: TaskInput, aiTools: string[]): Record<string, Cell> {
   return {
     member_id: t.member_id,
@@ -380,35 +348,46 @@ function taskFields(t: TaskInput, aiTools: string[]): Record<string, Cell> {
   };
 }
 
-export async function createTask(input: TaskInput, ai: AiInput[], userId: string): Promise<string> {
+/**
+ * Ghi một dòng Tasks mà không phá công thức của Sheet gốc:
+ * - cột tự tính (period, ai_used, member_name, check): có công thức thì để công thức tự tính;
+ * - md: chỉ ghi đè công thức khi người dùng nhập khác số ngày Start–End;
+ * - các cột nhập liệu: ghi bình thường.
+ */
+async function writeTaskRow(tt: Table, rowNumber: number, fields: Record<string, Cell>, t?: { start: string; end: string }) {
+  const upd = keepFormulas(tt, [{ rowNumber, fields }], (col, v) => {
+    const c = col.toLowerCase();
+    if (TASK_DERIVED.has(c)) return false;
+    if (c === "md") return !!t && !sameCell(v, mdDays(t.start, t.end));
+    return true;
+  });
+  await updateCells(env.sheetId, tt, upd);
+}
+
+/** Dòng trống đầu tiên trong vùng có sẵn của Tasks (để công thức và Resource_Summary tính tới); không có thì null. */
+function firstEmptyTaskRow(tt: Table): number | null {
+  const r = tt.rows.find((x) => !isRealTaskRow(tt, x));
+  return r ? r.rowNumber : null;
+}
+
+export async function createTask(input: TaskInput, userId: string): Promise<string> {
   const raw = await fresh();
   const { week, tables } = raw;
   if (!week.members.some((m) => m.member_id === input.member_id)) throw new HttpError(400, "Thành viên không tồn tại");
+  const tt = tables[S.tasks];
   const id = randomUUID();
   const maxNo = Math.max(0, ...week.tasks.filter((t) => t.member_id === input.member_id).map((t) => t.task_no));
-  await appendRows(env.sheetId, tables[S.tasks], [
-    { ...taskFields(input, week.lists.ai_tools), row_id: id, task_no: maxNo + 0.5, updated_at: nowIso(), updated_by: userId },
-  ]);
-  await appendAi(tables[S.ai], id, input.member_id, maxNo + 0.5, ai);
+  const fields: Record<string, Cell> = { ...taskFields(input, week.lists.ai_tools), row_id: id, task_no: maxNo + 0.5, updated_at: nowIso(), updated_by: userId };
+  const empty = firstEmptyTaskRow(tt);
+  if (empty) {
+    // xóa giá trị cũ còn sót ở dòng trống (không đụng công thức) rồi ghi dữ liệu mới
+    const blank: Record<string, Cell> = Object.fromEntries(tt.header.filter((h) => h).map((h) => [h, ""]));
+    await writeTaskRow(tt, empty, { ...blank, ...fields }, input);
+  } else {
+    await appendRows(env.sheetId, tt, [fields]);
+  }
   await syncDerived();
   return id;
-}
-
-async function appendAi(t: Table, taskRowId: string, memberId: string, taskNo: number, ai: AiInput[]) {
-  const rows = ai
-    .filter((a) => a.area || a.ai_tool || a.usage || a.effect)
-    .map((a) => ({
-      row_id: randomUUID(),
-      task_row_id: taskRowId,
-      member_id: memberId,
-      task_no: taskNo,
-      area: a.area,
-      ai_tool: a.ai_tool,
-      usage: a.usage,
-      effect: a.effect,
-      updated_at: nowIso(),
-    }));
-  await appendRows(env.sheetId, t, rows);
 }
 
 function findRow(t: Table, rowId: string): Row | undefined {
@@ -423,7 +402,7 @@ export async function getTask(rowId: string): Promise<Task> {
   return t;
 }
 
-export async function updateTask(rowId: string, input: TaskInput, ai: AiInput[] | null, expectedUpdatedAt: string, userId: string) {
+export async function updateTask(rowId: string, input: TaskInput, expectedUpdatedAt: string, userId: string) {
   const raw = await fresh();
   const { tables, week } = raw;
   const tt = tables[S.tasks];
@@ -432,41 +411,24 @@ export async function updateTask(rowId: string, input: TaskInput, ai: AiInput[] 
   const cur = toTask(tt, row);
   if (expectedUpdatedAt !== undefined && cur.updated_at !== expectedUpdatedAt)
     throw new HttpError(409, "Dữ liệu đã thay đổi, vui lòng tải lại");
-  const memberChanged = cur.member_id !== input.member_id;
   const fields: Record<string, Cell> = { ...taskFields(input, week.lists.ai_tools), updated_at: nowIso(), updated_by: userId };
-  if (memberChanged) fields.task_no = 100000; // chuyển người: đưa xuống cuối danh sách của người mới
-  await updateCells(env.sheetId, tt, [{ rowNumber: row.rowNumber, fields }]);
-  if (ai) {
-    const at = tables[S.ai];
-    const old = at.rows.filter((r) => str(get(at, r, "task_row_id")) === rowId).map((r) => r.rowNumber);
-    await deleteRows(env.sheetId, S.ai, old);
-    const after = await readTables(env.sheetId, [S.ai]);
-    await appendAi(after[S.ai], rowId, input.member_id, cur.task_no, ai);
-  } else if (memberChanged) {
-    const at = tables[S.ai];
-    await updateCells(
-      env.sheetId,
-      at,
-      at.rows.filter((r) => str(get(at, r, "task_row_id")) === rowId).map((r) => ({ rowNumber: r.rowNumber, fields: { member_id: input.member_id } })),
-    );
-  }
+  if (cur.member_id !== input.member_id) fields.task_no = 100000; // chuyển người: đưa xuống cuối danh sách của người mới
+  await writeTaskRow(tt, row.rowNumber, fields, input);
   await syncDerived();
 }
 
+/** Xóa task: chỉ xóa giá trị trên dòng, giữ dòng và công thức (không làm lệch vùng công thức của Sheet). */
 export async function deleteTask(rowId: string): Promise<{ imageFileId: string }> {
   const raw = await fresh();
-  const { tables } = raw;
-  const tt = tables[S.tasks];
+  const tt = raw.tables[S.tasks];
   const row = findRow(tt, rowId);
   if (!row) throw new HttpError(404, "Không tìm thấy công việc");
   const imageFileId = str(get(tt, row, "image_file_id"));
-  const at = tables[S.ai];
-  await deleteRows(env.sheetId, S.ai, at.rows.filter((r) => str(get(at, r, "task_row_id")) === rowId).map((r) => r.rowNumber));
-  await deleteRows(env.sheetId, S.tasks, [row.rowNumber]);
+  const blank: Record<string, Cell> = Object.fromEntries(tt.header.filter((h) => h).map((h) => [h, ""]));
+  await updateCells(env.sheetId, tt, keepFormulas(tt, [{ rowNumber: row.rowNumber, fields: blank }]));
   await syncDerived();
   return { imageFileId };
 }
-
 /** Đổi thứ tự task của một thành viên. orderedIds = toàn bộ row_id của người đó theo thứ tự mới. */
 export async function reorderTasks(memberId: string, orderedIds: string[]) {
   const raw = await fresh();
@@ -502,7 +464,6 @@ export async function syncDerived(): Promise<Rename[]> {
   const raw = await fresh();
   const { tables, week } = raw;
   const tt = tables[S.tasks];
-  const at = tables[S.ai];
   const byId = new Map(week.members.map((m) => [m.member_id, m]));
   const renum = renumberTasks(week.tasks, week.members);
   const upd: { rowNumber: number; fields: Record<string, Cell> }[] = [];
@@ -536,14 +497,8 @@ export async function syncDerived(): Promise<Rename[]> {
       }
     }
   }
-  await updateCells(env.sheetId, tt, upd);
-  const noById = new Map(renum.map((t) => [t.row_id, t]));
-  const upd2: { rowNumber: number; fields: Record<string, Cell> }[] = [];
-  for (const r of at.rows) {
-    const t = noById.get(str(get(at, r, "task_row_id")));
-    if (t && num(get(at, r, "task_no"), NaN) !== t.task_no) upd2.push({ rowNumber: r.rowNumber, fields: { task_no: t.task_no } });
-  }
-  await updateCells(env.sheetId, at, upd2);
+  // cột tự tính có công thức thì để công thức tự tính; task_no / image_path vẫn ghi
+  await updateCells(env.sheetId, tt, keepFormulas(tt, upd, (col) => !TASK_DERIVED.has(col.toLowerCase())));
   invalidate(env.sheetId);
   if (renames.length) {
     await callAppsScript("renameFiles", { folderId: env.imageFolderId, renames });
@@ -589,7 +544,8 @@ export async function upsertMember(memberId: string | null, input: MemberInput):
   if (memberId) {
     const row = mt.rows.find((r) => str(get(mt, r, "member_id")) === memberId);
     if (!row) throw new HttpError(404, "Không tìm thấy thành viên");
-    await updateCells(env.sheetId, mt, [{ rowNumber: row.rowNumber, fields: memberFields(input, std) }]);
+    // available_md, leave_note, leave_plan_note là công thức ở Sheet gốc: không ghi đè
+    await updateCells(env.sheetId, mt, keepFormulas(mt, [{ rowNumber: row.rowNumber, fields: memberFields(input, std) }]));
   } else {
     const nums = raw.week.members.map((m) => parseInt(m.member_id.replace(/\D/g, ""), 10)).filter(Number.isFinite);
     memberId = `M${String(Math.max(0, ...nums) + 1).padStart(2, "0")}`;
@@ -609,7 +565,7 @@ export async function updateMemberLeave(memberId: string, leaveDay: string, leav
 
 // --------------------------------------------------------------------------- Config
 export async function updateConfig(input: { team_name_kr: string; team_name_vn: string; writer: string; write_date: string; standard_md: number }, fileId = env.sheetId) {
-  const tables = await readTables(fileId, [S.config, S.members]);
+  const tables = await readTables(fileId, [S.config, S.members], [S.config, S.members]);
   const ct = tables[S.config];
   const der = deriveWeek(input.write_date);
   if (!der) throw new HttpError(400, "Ngày viết không hợp lệ");
@@ -617,7 +573,8 @@ export async function updateConfig(input: { team_name_kr: string; team_name_vn: 
     team_name_kr: input.team_name_kr,
     team_name_vn: input.team_name_vn,
     writer: input.writer,
-    write_date: input.write_date,
+    // ghi dạng ngày (số) để công thức week_start/week_label… của Sheet tính được
+    write_date: isoToSerial(input.write_date) ?? input.write_date,
     week_start: der.week_start,
     week_end: der.week_end,
     week_label_kr: der.week_label_kr,
@@ -635,7 +592,7 @@ export async function updateConfig(input: { team_name_kr: string; team_name_vn: 
       const avail = availableMd(leave, input.standard_md);
       return { rowNumber: r.rowNumber, fields: { available_md: avail, leave_note: leaveNoteText(leave, avail) } as Record<string, Cell> };
     });
-  await updateCells(fileId, mt, upd);
+  await updateCells(fileId, mt, keepFormulas(mt, upd));
   invalidate(fileId);
 }
 
@@ -647,7 +604,8 @@ async function writeConfig(fileId: string, ct: Table, want: Record<string, Cell>
     if (row) upd.push({ rowNumber: row.rowNumber, fields: { [ct.header[1] || "value"]: v } });
     else add.push({ [ct.header[0] || "key"]: k, [ct.header[1] || "value"]: v });
   }
-  await updateCells(fileId, ct, upd);
+  // week_start/week_end/week_label/period là công thức ở Sheet gốc: không ghi đè
+  await updateCells(fileId, ct, keepFormulas(ct, upd));
   await appendRows(fileId, ct, add);
 }
 
@@ -707,11 +665,13 @@ export async function readExportLog(limit = 30) {
 export async function resetForNewWeek(writeDate: string) {
   const der = deriveWeek(writeDate);
   if (!der) throw new HttpError(400, "Ngày viết không hợp lệ");
-  const tables = await readTables(env.sheetId, [S.tasks, S.ai, S.text, S.members, S.config]);
-  await clearBody(env.sheetId, [{ sheet: S.tasks }, { sheet: S.ai }, { sheet: S.text, cols: "A:C" }]);
+  const tables = await readTables(env.sheetId, [S.text, S.members, S.config], [S.members, S.config]);
+  // Tasks: xóa dữ liệu nhưng giữ công thức. AI_Usage tự tính từ Tasks nên không đụng tới.
+  await clearKeepFormulas(env.sheetId, S.tasks);
+  await clearBody(env.sheetId, [{ sheet: S.text, cols: "A:C" }]);
   const cfg = readConfig(tables[S.config]);
   await writeConfig(env.sheetId, tables[S.config], {
-    write_date: writeDate,
+    write_date: isoToSerial(writeDate) ?? writeDate,
     week_start: der.week_start,
     week_end: der.week_end,
     week_label_kr: der.week_label_kr,
@@ -729,7 +689,7 @@ export async function resetForNewWeek(writeDate: string) {
         fields: { leave_day: leave, available_md: avail, leave_note: leaveNoteText(leave, avail), leave_plan: "", leave_plan_note: "" } as Record<string, Cell>,
       };
     });
-  await updateCells(env.sheetId, mt, upd);
+  await updateCells(env.sheetId, mt, keepFormulas(mt, upd));
   invalidate();
 }
 

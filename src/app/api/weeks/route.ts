@@ -39,13 +39,14 @@ export const POST = route(async (req) => {
   } catch (e) {
     throw new HttpError(502, `Bước 1 (sao lưu) thất bại, chưa thay đổi dữ liệu: ${(e as Error).message}`);
   }
+  let reset: { warning?: string; kept: number; removed: number };
   try {
-    await resetForNewWeek(write_date);
+    reset = await resetForNewWeek(write_date);
   } catch (e) {
     throw new HttpError(
       500,
       `Đã sao lưu (${backup.url ?? name}) nhưng bước 2 (dọn dữ liệu) thất bại: ${(e as Error).message}. Hãy báo Admin kiểm tra Sheet.`,
     );
   }
-  return { ok: true, backup };
+  return { ok: true, backup, warning: reset.warning, kept: reset.kept, removed: reset.removed };
 });

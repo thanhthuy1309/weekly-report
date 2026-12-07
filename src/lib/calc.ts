@@ -127,6 +127,57 @@ export function activeMembers(members: Member[]): Member[] {
   return members.filter((m) => m.active).sort((a, b) => a.sort_order - b.sort_order);
 }
 
+/** Câu nhận xét tự sinh cho việc chưa DONE. */
+export function completionComment(taskName: string): string {
+  return `Hoàn thành ${taskName.trim()}`;
+}
+
+/**
+ * Nhận xét trưởng nhóm: giữ dòng đã viết, thêm "Hoàn thành [tên]" cho việc chưa DONE
+ * (trùng đúng câu thì bỏ qua), gỡ dòng đúng câu đó khi việc đã DONE.
+ * Cùng một tên thì một dòng. Thứ tự dòng mới theo thành viên rồi task_no.
+ */
+export function mergeLeaderComments<T extends { status: string; task_name: string; member_id: string; task_no: number }>(
+  existing: { vn: string; kr: string }[],
+  tasks: T[],
+  members: Member[],
+): { vn: string; kr: string }[] {
+  const order = new Map(activeMembers(members).map((m, i) => [m.member_id, i]));
+  const allIds = new Map(members.map((m, i) => [m.member_id, 1000 + i]));
+  const sorted = [...tasks].sort((a, b) => {
+    const oa = order.get(a.member_id) ?? allIds.get(a.member_id) ?? 9999;
+    const ob = order.get(b.member_id) ?? allIds.get(b.member_id) ?? 9999;
+    return oa - ob || a.task_no - b.task_no;
+  });
+  const open: string[] = [];
+  const done = new Set<string>();
+  for (const t of sorted) {
+    const name = t.task_name.trim();
+    if (!name) continue;
+    const line = completionComment(name);
+    if (t.status.toUpperCase() === "DONE") done.add(line);
+    else if (!open.includes(line)) open.push(line);
+  }
+  const kept = existing.filter((l) => {
+    const vn = l.vn.trim();
+    if (open.includes(vn)) return true;
+    if (done.has(vn)) return false;
+    return true;
+  });
+  const have = new Set(kept.map((l) => l.vn.trim()));
+  return [...kept, ...open.filter((vn) => !have.has(vn)).map((vn) => ({ vn, kr: "" }))];
+}
+
+/** Key sheet cho các dòng Nhận xét trưởng nhóm (một dòng không có hậu tố số). */
+export function leaderCommentRows(lines: { vn: string; kr: string }[]): { key: string; vn: string; kr: string }[] {
+  const filled = lines.filter((l) => l.vn.trim() || l.kr.trim());
+  return filled.map((l, i) => ({
+    key: filled.length === 1 ? "leader_comment" : `leader_comment_${i + 1}`,
+    vn: l.vn.trim(),
+    kr: l.kr.trim(),
+  }));
+}
+
 /** Tên ảnh chuẩn hóa để so khớp: bỏ thư mục, đuôi, hoa/thường, số 0 đứng đầu (M03_01 = M03_1). */
 export function normImageKey(path: string): string {
   const base = String(path ?? "").split(/[\\/]/).pop() ?? "";

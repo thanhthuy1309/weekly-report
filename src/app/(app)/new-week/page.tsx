@@ -21,7 +21,7 @@ export default function NewWeekPage() {
   const [step, setStep] = useState(0);
   const [date, setDate] = useState("");
   const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState<{ url?: string } | null>(null);
+  const [done, setDone] = useState<{ url?: string; kept: number } | null>(null);
   const [exported, setExported] = useState(false);
   if (!week) return <Spinner />;
 
@@ -30,13 +30,16 @@ export default function NewWeekPage() {
   const next = deriveWeek(writeDate);
   const invalid = !next || !cur || next.week_start_iso <= cur.week_start_iso;
   const planned = week.members.filter((m) => m.active && m.leave_plan);
+  const keptTasks = week.tasks.filter((t) => t.status !== "DONE");
+  const removedTasks = week.tasks.length - keptTasks.length;
 
   const run = async () => {
     setBusy(true);
     try {
-      const r = await api<{ backup: { url?: string } }>("/api/weeks", { body: { write_date: writeDate } });
-      setDone(r.backup);
+      const r = await api<{ backup: { url?: string }; warning?: string; kept: number }>("/api/weeks", { body: { write_date: writeDate } });
+      setDone({ url: r.backup.url, kept: r.kept });
       toast("success", "Đã tạo tuần mới");
+      if (r.warning) toast("warning", r.warning);
       await reload();
     } catch (e) {
       toast("error", errMsg(e));
@@ -53,7 +56,9 @@ export default function NewWeekPage() {
           <div className="flex flex-col items-center gap-3 py-8 text-center">
             <CheckCircle2 className="size-10 text-emerald-600" />
             <p className="text-base font-semibold">Đã chuyển sang {next?.week_label_vn}</p>
-            <p className="text-sm text-muted">Dữ liệu tuần trước đã được sao lưu{done.url ? "" : " vào thư mục Backup"}.</p>
+            <p className="text-sm text-muted">
+              Dữ liệu tuần trước đã được sao lưu{done.url ? "" : " vào thư mục Backup"}. {done.kept} việc chưa hoàn thành được chuyển sang, không kèm ảnh.
+            </p>
             {done.url && (
               <a href={done.url} target="_blank" rel="noreferrer" className="text-sm font-medium text-navy-700 underline">
                 Mở file backup
@@ -146,8 +151,10 @@ export default function NewWeekPage() {
               • Sao lưu file thành <b>Weekly_Report_Data_{cur.week_start_iso}</b>, ảnh chuyển sang thư mục <b>img_{cur.week_start_iso}</b> trong Backup.
             </li>
             <li>
-              • Xóa {week.tasks.length} công việc, toàn bộ AI Usage và Team Text của file chính.
+              • Giữ {keptTasks.length} việc chưa hoàn thành (khách, tên, thời gian, số lượng, MD, trạng thái, công cụ, AI, comment). Ảnh của các việc đó không sang tuần mới.
             </li>
+            <li>• Xóa {removedTasks} việc đã hoàn thành.</li>
+            <li>• Xóa Team Text, rồi ghi Nhận xét trưởng nhóm: một dòng «Hoàn thành [tên]» cho mỗi việc được giữ, và dịch tiếng Hàn.</li>
             <li>
               • Cập nhật Config sang <b>{next.week_label_vn}</b> ({next.period}).
             </li>

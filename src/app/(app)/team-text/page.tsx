@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { CalendarClock, Languages, Plus, Trash2 } from "lucide-react";
 import { api, errMsg, useApp } from "@/lib/client";
-import { activeMembers } from "@/lib/calc";
+import { activeMembers, mergeLeaderComments } from "@/lib/calc";
 import { TEAM_TEXT_GROUPS, type TeamTextPrefix } from "@/lib/types";
 import { Button, Card, PageHeader, Spinner, Textarea } from "@/components/ui";
 import { TranslateButton, translate } from "@/components/TranslateButton";
@@ -53,7 +53,10 @@ export default function TeamTextPage() {
   const [busy, setBusy] = useState(false);
   const [bulk, setBulk] = useState(false);
   useEffect(() => {
-    if (week) setS(fromRows(week.teamText));
+    if (!week) return;
+    const next = fromRows(week.teamText);
+    if (!week.readOnly) next.leader_comment = mergeLeaderComments(next.leader_comment, week.tasks, week.members);
+    setS(next);
   }, [week]);
   if (!week || !s) return <Spinner />;
 
@@ -88,6 +91,19 @@ export default function TeamTextPage() {
       setBulk(false);
     }
   };
+
+  const savedLeader = fromRows(week.teamText).leader_comment;
+  const leaderHint =
+    s.leader_comment.some((l) => {
+      const vn = l.vn.trim();
+      return vn.startsWith("Hoàn thành ") && !savedLeader.some((x) => x.vn.trim() === vn);
+    }) ||
+    savedLeader.some((l) => {
+      const vn = l.vn.trim();
+      return vn.startsWith("Hoàn thành ") && !s.leader_comment.some((x) => x.vn.trim() === vn);
+    })
+      ? "Dòng «Hoàn thành …» đang ở trên form. Bấm Lưu để ghi vào báo cáo. Ô tiếng Hàn trống được dịch lúc lưu."
+      : "";
 
   const save = async () => {
     setBusy(true);
@@ -137,6 +153,7 @@ export default function TeamTextPage() {
             }
           >
             <div className="space-y-4">
+              {g.prefix === "leader_comment" && leaderHint && <p className="text-sm text-muted">{leaderHint}</p>}
               {s[g.prefix].length === 0 && <p className="text-sm text-muted">Chưa có nội dung. Slide sẽ hiện dòng gợi ý màu xám.</p>}
               {s[g.prefix].map((l, i) => (
                 <div key={i} className="grid gap-2 rounded-lg border border-line p-3 md:grid-cols-2">

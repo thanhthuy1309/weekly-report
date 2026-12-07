@@ -6,7 +6,6 @@ import {
   appendRows,
   bool,
   clearBody,
-  clearKeepFormulas,
   colIndex,
   colLetter,
   ensureColumns,
@@ -31,8 +30,10 @@ import {
   availableMd,
   deriveWeek,
   isAiUsed,
+  leaderCommentRows,
   leaveNoteText,
   mdDays,
+  mergeLeaderComments,
   periodText,
   renumberTasks,
 } from "./calc";
@@ -51,6 +52,7 @@ import type {
 
 import { HttpError } from "./errors";
 import { callAppsScript } from "./appsScript";
+import { fillKrRows } from "./autoTranslate";
 export { HttpError };
 
 // --------------------------------------------------------------------------- tên cột
@@ -662,14 +664,37 @@ export async function readExportLog(limit = 30) {
 }
 
 // --------------------------------------------------------------------------- Tuần mới
-/** Sau khi Apps Script đã sao lưu: dọn dữ liệu file chính và chuyển sang tuần mới. */
-export async function resetForNewWeek(writeDate: string) {
+/** Sau khi Apps Script đã sao lưu: dọn dữ liệu file chính và chuyển sang tuần mới. Việc chưa DONE được giữ, bỏ ảnh. */
+export async function resetForNewWeek(writeDate: string): Promise<{ warning?: string; kept: number; removed: number }> {
   const der = deriveWeek(writeDate);
   if (!der) throw new HttpError(400, "Ngày viết không hợp lệ");
-  const tables = await readTables(env.sheetId, [S.text, S.members, S.config], [S.members, S.config]);
-  // Tasks: xóa dữ liệu nhưng giữ công thức. AI_Usage tự tính từ Tasks nên không đụng tới.
-  await clearKeepFormulas(env.sheetId, S.tasks);
-  await clearBody(env.sheetId, [{ sheet: S.text, cols: "A:C" }]);
+  const tables = await readTables(env.sheetId, [S.tasks, S.members, S.config], [S.tasks, S.members, S.config]);
+  const tt = tables[S.tasks];
+  const real = tt.rows.filter((r) => isRealTaskRow(tt, r));
+  const doneRows = real.filter((r) => str(get(tt, r, "status")).toUpperCase() === "DONE");
+  if (doneRows.length) {
+    const blank: Record<string, Cell> = Object.fromEntries(tt.header.filter((h) => h).map((h) => [h, ""]));
+    await updateCells(env.sheetId, tt, keepFormulas(tt, doneRows.map((r) => ({ rowNumber: r.rowNumber, fields: { ...blank } }))));
+  }
+  await syncDerived();
+  const after = await fresh();
+  const tt2 = after.tables[S.tasks];
+  const keptRows = tt2.rows.filter((r) => isRealTaskRow(tt2, r));
+  await updateCells(
+    env.sheetId,
+    tt2,
+    keepFormulas(
+      tt2,
+      keptRows.map((r) => ({ rowNumber: r.rowNumber, fields: { image_file_id: "", image_path: "" } as Record<string, Cell> })),
+      (col) => {
+        const c = col.toLowerCase();
+        return c === "image_path" || c === "image_file_id";
+      },
+    ),
+  );
+  const lines = mergeLeaderComments([], keptRows.map((r) => toTask(tt2, r)), after.week.members);
+  const filled = await fillKrRows(leaderCommentRows(lines));
+  await saveTeamText(filled.rows);
   const cfg = readConfig(tables[S.config]);
   await writeConfig(env.sheetId, tables[S.config], {
     write_date: isoToSerial(writeDate) ?? writeDate,
@@ -692,6 +717,7 @@ export async function resetForNewWeek(writeDate: string) {
     });
   await updateCells(env.sheetId, mt, keepFormulas(mt, upd));
   invalidate();
+  return { warning: filled.warning, kept: real.length - doneRows.length, removed: doneRows.length };
 }
 
 // --------------------------------------------------------------------------- Users

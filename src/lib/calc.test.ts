@@ -1,6 +1,24 @@
 import { describe, expect, it } from "vitest";
-import { availableMd, deriveWeek, mdDays, normImageKey, normalizePhone, periodText } from "./calc";
+import { availableMd, deriveWeek, leaderCommentRows, mdDays, mergeLeaderComments, normImageKey, normalizePhone, periodText } from "./calc";
+import type { Member } from "./types";
 import { balanceChunks } from "./pptx";
+
+function member(id: string, order: number): Member {
+  return {
+    member_id: id,
+    name_kr: "",
+    name_vn: "",
+    role_kr: "",
+    role_vn: "",
+    available_md: 5,
+    leave_day: "",
+    leave_note: "",
+    leave_plan: "",
+    leave_plan_note: "",
+    active: true,
+    sort_order: order,
+  };
+}
 
 describe("deriveWeek", () => {
   it("viết Thứ Hai -> tuần trước", () => {
@@ -44,6 +62,47 @@ describe("balanceChunks", () => {
   });
   it("vừa 1 trang -> 1 trang", () => {
     expect(balanceChunks([0.5, 0.5], 3.0, 8)).toEqual([[0, 1]]);
+  });
+});
+
+describe("nhận xét việc chưa xong", () => {
+  const members = [member("M01", 1), member("M02", 2)];
+  const task = (p: Partial<{ status: string; task_name: string; member_id: string; task_no: number }>) => ({
+    status: "MODIFYING",
+    task_name: "Design document",
+    member_id: "M01",
+    task_no: 1,
+    ...p,
+  });
+
+  it("thêm dòng còn thiếu, giữ dòng đã viết, không thêm trùng", () => {
+    const out = mergeLeaderComments(
+      [
+        { vn: "Nhận xét tay", kr: "수동" },
+        { vn: "Hoàn thành Design document", kr: "완료" },
+      ],
+      [task({}), task({ task_name: "Bài tập", task_no: 2, member_id: "M02" })],
+      members,
+    );
+    expect(out.map((l) => l.vn)).toEqual(["Nhận xét tay", "Hoàn thành Design document", "Hoàn thành Bài tập"]);
+    expect(out[1].kr).toBe("완료");
+    expect(out[2].kr).toBe("");
+  });
+
+  it("gỡ đúng câu khi việc đã DONE, cùng tên với việc chưa xong thì giữ", () => {
+    const out = mergeLeaderComments(
+      [{ vn: "Hoàn thành Đã xong", kr: "" }, { vn: "Hoàn thành Còn lại", kr: "남음" }],
+      [task({ status: "DONE", task_name: "Đã xong" }), task({ status: "DONE", task_name: "Còn lại" }), task({ task_name: "Còn lại", task_no: 2 })],
+      members,
+    );
+    expect(out.map((l) => l.vn)).toEqual(["Hoàn thành Còn lại"]);
+  });
+
+  it("bỏ tên trống và gom cùng một tên", () => {
+    const out = mergeLeaderComments([], [task({ task_name: "  " }), task({ task_name: "Một" }), task({ task_name: "Một", task_no: 2 })], members);
+    expect(out).toEqual([{ vn: "Hoàn thành Một", kr: "" }]);
+    expect(leaderCommentRows(out)).toEqual([{ key: "leader_comment", vn: "Hoàn thành Một", kr: "" }]);
+    expect(leaderCommentRows([{ vn: "A", kr: "" }, { vn: "B", kr: "b" }]).map((r) => r.key)).toEqual(["leader_comment_1", "leader_comment_2"]);
   });
 });
 

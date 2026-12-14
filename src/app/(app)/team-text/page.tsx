@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { CalendarClock, Languages, Plus, Trash2 } from "lucide-react";
 import { api, errMsg, useApp } from "@/lib/client";
-import { activeMembers, mergeLeaderComments } from "@/lib/calc";
+import { activeMembers, FIXED_RESOURCE_COMMENT, isAutoAiSummary, mergeAiSummary, mergeLeaderComments } from "@/lib/calc";
 import { TEAM_TEXT_GROUPS, type TeamTextPrefix } from "@/lib/types";
 import { Button, Card, PageHeader, Spinner, Textarea } from "@/components/ui";
 import { TranslateButton, translate } from "@/components/TranslateButton";
@@ -55,7 +55,11 @@ export default function TeamTextPage() {
   useEffect(() => {
     if (!week) return;
     const next = fromRows(week.teamText);
-    if (!week.readOnly) next.leader_comment = mergeLeaderComments(next.leader_comment, week.tasks, week.members);
+    if (!week.readOnly) {
+      next.leader_comment = mergeLeaderComments(next.leader_comment, week.tasks, week.members);
+      next.ai_summary = mergeAiSummary(next.ai_summary, week.tasks, week.lists.ai_tools);
+      next.resource_comment = [{ vn: FIXED_RESOURCE_COMMENT.vn, kr: FIXED_RESOURCE_COMMENT.kr }];
+    }
     setS(next);
   }, [week]);
   if (!week || !s) return <Spinner />;
@@ -92,7 +96,14 @@ export default function TeamTextPage() {
     }
   };
 
-  const savedLeader = fromRows(week.teamText).leader_comment;
+  const saved = fromRows(week.teamText);
+  const savedLeader = saved.leader_comment;
+  const savedAi = saved.ai_summary.filter(isAutoAiSummary);
+  const formAi = s.ai_summary.filter(isAutoAiSummary);
+  const aiHint =
+    formAi.length !== savedAi.length || formAi.some((l, i) => l.vn.trim() !== savedAi[i]?.vn.trim() || l.kr.trim() !== savedAi[i]?.kr.trim())
+      ? "Dòng tóm tắt AI đang ở trên form. Bấm Lưu để ghi vào báo cáo. Hai ô tiếng Hàn đã điền sẵn theo mẫu slide."
+      : "";
   const leaderHint =
     s.leader_comment.some((l) => {
       const vn = l.vn.trim();
@@ -154,22 +165,37 @@ export default function TeamTextPage() {
           >
             <div className="space-y-4">
               {g.prefix === "leader_comment" && leaderHint && <p className="text-sm text-muted">{leaderHint}</p>}
+              {g.prefix === "ai_summary" && aiHint && <p className="text-sm text-muted">{aiHint}</p>}
+              {g.prefix === "resource_comment" && !week.readOnly && (
+                <p className="text-sm text-muted">
+                  {saved.resource_comment.some((l) => l.vn.trim() === FIXED_RESOURCE_COMMENT.vn && l.kr.trim() === FIXED_RESOURCE_COMMENT.kr)
+                    ? "Câu cố định. Tạo tuần mới không xóa câu này."
+                    : "Câu cố định đang ở trên form. Bấm Lưu để ghi vào báo cáo. Tạo tuần mới không xóa câu này."}
+                </p>
+              )}
               {s[g.prefix].length === 0 && <p className="text-sm text-muted">Chưa có nội dung. Slide sẽ hiện dòng gợi ý màu xám.</p>}
-              {s[g.prefix].map((l, i) => (
-                <div key={i} className="grid gap-2 rounded-lg border border-line p-3 md:grid-cols-2">
-                  <Textarea rows={2} placeholder="Tiếng Việt" value={l.vn} onChange={(e) => upd(g.prefix, i, "vn", e.target.value)} maxLength={1000} />
-                  <Textarea rows={2} placeholder="한국어" value={l.kr} onChange={(e) => upd(g.prefix, i, "kr", e.target.value)} maxLength={1000} />
-                  <div className="flex justify-between md:col-span-2">
-                    <TranslateButton text={l.vn} onDone={(kr) => upd(g.prefix, i, "kr", kr)} />
-                    <Button size="sm" variant="ghost" icon={<Trash2 className="size-3.5" />} onClick={() => setS((x) => ({ ...x!, [g.prefix]: x![g.prefix].filter((_, j) => j !== i) }))}>
-                      Xóa dòng
-                    </Button>
+              {s[g.prefix].map((l, i) => {
+                const locked = g.prefix === "resource_comment" && !week.readOnly;
+                return (
+                  <div key={i} className="grid gap-2 rounded-lg border border-line p-3 md:grid-cols-2">
+                    <Textarea rows={2} placeholder="Tiếng Việt" value={l.vn} readOnly={locked} onChange={(e) => upd(g.prefix, i, "vn", e.target.value)} maxLength={1000} />
+                    <Textarea rows={2} placeholder="한국어" value={l.kr} readOnly={locked} onChange={(e) => upd(g.prefix, i, "kr", e.target.value)} maxLength={1000} />
+                    {!locked && (
+                      <div className="flex justify-between md:col-span-2">
+                        <TranslateButton text={l.vn} onDone={(kr) => upd(g.prefix, i, "kr", kr)} />
+                        <Button size="sm" variant="ghost" icon={<Trash2 className="size-3.5" />} onClick={() => setS((x) => ({ ...x!, [g.prefix]: x![g.prefix].filter((_, j) => j !== i) }))}>
+                          Xóa dòng
+                        </Button>
+                      </div>
+                    )}
                   </div>
-                </div>
-              ))}
-              <Button size="sm" icon={<Plus className="size-3.5" />} onClick={() => setS((x) => ({ ...x!, [g.prefix]: [...x![g.prefix], { vn: "", kr: "" }] }))}>
-                Thêm dòng
-              </Button>
+                );
+              })}
+              {(g.prefix !== "resource_comment" || week.readOnly) && (
+                <Button size="sm" icon={<Plus className="size-3.5" />} onClick={() => setS((x) => ({ ...x!, [g.prefix]: [...x![g.prefix], { vn: "", kr: "" }] }))}>
+                  Thêm dòng
+                </Button>
+              )}
             </div>
           </Card>
         ))}

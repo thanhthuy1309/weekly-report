@@ -30,7 +30,9 @@ import {
   availableMd,
   deriveWeek,
   isAiUsed,
+  aiSummaryLines,
   leaderCommentRows,
+  withFixedResourceComment,
   leaveNoteText,
   mdDays,
   mergeLeaderComments,
@@ -614,8 +616,9 @@ async function writeConfig(fileId: string, ct: Table, want: Record<string, Cell>
 
 // --------------------------------------------------------------------------- Team Text
 export async function saveTeamText(rows: TeamTextRow[]) {
+  const out = withFixedResourceComment(rows);
   await clearBody(env.sheetId, [{ sheet: S.text, cols: "A:C" }]);
-  await writeBlock(env.sheetId, S.text, "A2", rows.map((r) => [r.key, r.kr, r.vn]));
+  await writeBlock(env.sheetId, S.text, "A2", out.map((r) => [r.key, r.kr, r.vn]));
   invalidate(env.sheetId);
 }
 
@@ -692,9 +695,11 @@ export async function resetForNewWeek(writeDate: string): Promise<{ warning?: st
       },
     ),
   );
-  const lines = mergeLeaderComments([], keptRows.map((r) => toTask(tt2, r)), after.week.members);
+  const keptTasks = keptRows.map((r) => toTask(tt2, r));
+  const lines = mergeLeaderComments([], keptTasks, after.week.members);
   const filled = await fillKrRows(leaderCommentRows(lines));
-  await saveTeamText(filled.rows);
+  const ai = aiSummaryLines(keptTasks, after.week.lists.ai_tools).map((l, i) => ({ key: `ai_summary_${i + 1}`, kr: l.kr, vn: l.vn }));
+  await saveTeamText([...filled.rows, ...ai]);
   const cfg = readConfig(tables[S.config]);
   await writeConfig(env.sheetId, tables[S.config], {
     write_date: isoToSerial(writeDate) ?? writeDate,

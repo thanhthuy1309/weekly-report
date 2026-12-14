@@ -168,6 +168,102 @@ export function mergeLeaderComments<T extends { status: string; task_name: strin
   return [...kept, ...open.filter((vn) => !have.has(vn)).map((vn) => ({ vn, kr: "" }))];
 }
 
+/**
+ * Tóm tắt sử dụng AI, cùng câu đang có trong Team_Text.
+ * Dòng 1: mỗi tổ hợp công cụ AI (đúng thứ tự danh mục AI Tool, giống TEXTJOIN của sheet) xuất hiện một lần, rồi lĩnh vực.
+ * Dòng 2: câu cố định + tổng AI_effect_md (cột effect).
+ */
+export function aiSummaryLines(
+  tasks: { tools: string; ai_area: string; ai_effect_md: number }[],
+  aiToolNames: string[],
+): { vn: string; kr: string }[] {
+  const tools: string[] = [];
+  const areas: string[] = [];
+  let md = 0;
+  for (const t of tasks) {
+    if (!isAiUsed(t.tools, aiToolNames)) continue;
+    const combo = aiToolNames.filter((n) => n && t.tools.toLowerCase().includes(n.toLowerCase())).join(", ");
+    if (combo && !tools.includes(combo)) tools.push(combo);
+    for (const part of String(t.ai_area ?? "").split(",")) {
+      const a = part.trim();
+      if (a && !areas.includes(a)) areas.push(a);
+    }
+    md += Number(t.ai_effect_md) || 0;
+  }
+  if (!tools.length && !areas.length) return [];
+  const out: { vn: string; kr: string }[] = [];
+  if (tools.length) {
+    const toolTxt = tools.join(" · ");
+    const vnAreas = areas.map(areaVn).filter(Boolean);
+    const krAreas = areas.map(areaKr).filter(Boolean);
+    out.push({
+      vn: vnAreas.length ? `Dùng ${toolTxt} (${vnAreas.join(" · ")})` : `Dùng ${toolTxt}`,
+      kr: krAreas.length ? `${toolTxt} 활용 (${krAreas.join(" · ")})` : `${toolTxt} 활용`,
+    });
+  }
+  const total = Math.round((md + Number.EPSILON) * 100) / 100;
+  if (total > 0) {
+    const n = Number(total.toFixed(2)).toString();
+    out.push({
+      vn: `AI tạo bản nháp, người kiểm tra → tiết kiệm khoảng ${n} MD`,
+      kr: `초안 생성 후 사람이 검수 → 약 ${n} MD 절감`,
+    });
+  }
+  return out;
+}
+
+const AUTO_VN_TOOLS = /^Dùng [^()]+\([^()]+\)$/;
+const AUTO_VN_EFFECT = /^AI tạo bản nháp, người kiểm tra → tiết kiệm khoảng [\d.]+ MD$/;
+const AUTO_KR_TOOLS = /^[^()]+ 활용 \([^()]+\)$/;
+const AUTO_KR_EFFECT = /^초안 생성 후 사람이 검수 → 약 [\d.]+ MD 절감$/;
+
+/** Dòng do aiSummaryLines sinh (để cập nhật khi dữ liệu đổi, và không đụng dòng viết tay). */
+export function isAutoAiSummary(l: { vn: string; kr: string }): boolean {
+  const vn = l.vn.trim();
+  const kr = l.kr.trim();
+  if (vn && (AUTO_VN_TOOLS.test(vn) || AUTO_VN_EFFECT.test(vn))) return true;
+  return !vn && !!kr && (AUTO_KR_TOOLS.test(kr) || AUTO_KR_EFFECT.test(kr));
+}
+
+/** Giữ dòng viết tay. Dòng tự sinh được thay bằng bản mới (hoặc gỡ khi không còn task dùng AI). */
+export function mergeAiSummary(
+  existing: { vn: string; kr: string }[],
+  tasks: { tools: string; ai_area: string; ai_effect_md: number }[],
+  aiToolNames: string[],
+): { vn: string; kr: string }[] {
+  const generated = aiSummaryLines(tasks, aiToolNames);
+  const vn = new Set(generated.map((l) => l.vn.trim()));
+  const kr = new Set(generated.map((l) => l.kr.trim()));
+  const kept = existing.filter((l) => {
+    if (isAutoAiSummary(l)) return false;
+    if (l.vn.trim() && vn.has(l.vn.trim())) return false;
+    if (!l.vn.trim() && l.kr.trim() && kr.has(l.kr.trim())) return false;
+    return true;
+  });
+  return [...generated, ...kept];
+}
+
+function areaVn(area: string): string {
+  const i = area.indexOf(" / ");
+  return (i < 0 ? area : area.slice(i + 3)).trim();
+}
+function areaKr(area: string): string {
+  const i = area.indexOf(" / ");
+  return (i < 0 ? area : area.slice(0, i)).trim();
+}
+
+/** Nhận xét nguồn lực: câu cố định, không sinh từ số liệu. Tạo tuần mới vẫn ghi lại câu này. */
+export const FIXED_RESOURCE_COMMENT = {
+  kr: "과부하 인원 없음, 다음 주 배치 변경 없음",
+  vn: "Không ai quá tải, tuần sau giữ nguyên phân công",
+};
+
+/** Bỏ mọi dòng resource_comment rồi gắn lại đúng một câu cố định. */
+export function withFixedResourceComment(rows: { key: string; kr: string; vn: string }[]) {
+  const rest = rows.filter((r) => r.key !== "resource_comment" && !/^resource_comment_\d+$/.test(r.key));
+  return [...rest, { key: "resource_comment", kr: FIXED_RESOURCE_COMMENT.kr, vn: FIXED_RESOURCE_COMMENT.vn }];
+}
+
 /** Key sheet cho các dòng Nhận xét trưởng nhóm (một dòng không có hậu tố số). */
 export function leaderCommentRows(lines: { vn: string; kr: string }[]): { key: string; vn: string; kr: string }[] {
   const filled = lines.filter((l) => l.vn.trim() || l.kr.trim());

@@ -228,6 +228,10 @@ async function sheetMeta(spreadsheetId: string): Promise<Map<string, number>> {
   titleCache.set(spreadsheetId, { at: Date.now(), map });
   return map;
 }
+/** Bỏ danh sách sheet đang lưu tạm (khi sheet có thể vừa được instance khác tạo). */
+export function forgetTitles(spreadsheetId: string) {
+  titleCache.delete(spreadsheetId);
+}
 export async function sheetTitles(spreadsheetId: string) {
   return new Set((await sheetMeta(spreadsheetId)).keys());
 }

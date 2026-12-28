@@ -14,6 +14,7 @@ import {
   Menu,
   MessageSquareText,
   RefreshCw,
+  Route,
   Settings2,
   UserCog,
   Users,
@@ -26,6 +27,7 @@ import { cx } from "./ui";
 const NAV: { href: string; label: string; icon: React.ElementType; roles?: Role[]; group?: string }[] = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
   { href: "/tasks", label: "Công việc", icon: ClipboardList },
+  { href: "/roadmap", label: "Lộ trình AI", icon: Route },
   { href: "/members", label: "Thành viên", icon: Users },
   { href: "/team-text", label: "Team Text", icon: MessageSquareText, roles: ["admin", "leader"] },
   { href: "/week", label: "Thông tin tuần", icon: CalendarDays, roles: ["admin", "leader"] },

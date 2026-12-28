@@ -144,7 +144,12 @@ export const ROADMAP_ITEMS: RoadmapItem[] = [
   }),
 ].sort((a, b) => a.due.localeCompare(b.due) || Number(a.cert) - Number(b.cert));
 
+export const QUARTERS: Quarter[] = [1, 2, 3, 4];
 export const QUARTER_NAME: Record<Quarter, string> = { 1: "Q1 · Nền tảng", 2: "Q2 · Thí điểm", 3: "Q3 · Mở rộng", 4: "Q4 · Native" };
+
+const ITEM_BY_ID = new Map(ROADMAP_ITEMS.map((i) => [i.id, i]));
+export const roadmapItem = (id: string) => ITEM_BY_ID.get(id);
+export const ownerName = (o: Owner) => PEOPLE.find((p) => p.key === o)?.name ?? "Cả nhóm";
 
 /** Hồ sơ phải nộp để tính số người đạt ở từng mốc quý. */
 export const COVERAGE = [
@@ -170,6 +175,13 @@ export const quarterOf = (due: string) => (Math.floor((Number(due.slice(5, 7)) -
 export const formatDue = (iso: string) => `${WEEKDAY[new Date(utc(iso)).getUTCDay()]} ${iso.slice(8)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
 export const statusOf = (p: RoadmapProgress, id: string): RoadmapStatus => p[id]?.status ?? "TODO";
 export const belongsTo = (i: RoadmapItem, key: PersonKey) => i.owner === key || i.owner === "all";
+
+/** Trạng thái việc lộ trình suy từ các công việc đang gắn với nó. Không còn công việc nào gắn thì null (giữ nguyên). */
+export function statusFromTasks(tasks: { roadmap_id: string; status: string }[], id: string): RoadmapStatus | null {
+  const linked = tasks.filter((t) => t.roadmap_id === id);
+  if (!linked.length) return null;
+  return linked.every((t) => t.status === "DONE") ? "DONE" : "DOING";
+}
 
 export type Urgency = "done" | "late" | "soon" | "none";
 export function urgency(i: RoadmapItem, status: RoadmapStatus, today: string): Urgency {

@@ -4,6 +4,7 @@ import imageCompression from "browser-image-compression";
 import { ImageUp, Trash2 } from "lucide-react";
 import { ApiError, api, canEdit, errMsg, isManager, uploadToAppsScript, useApp } from "@/lib/client";
 import { activeMembers, isAiUsed, mdDays, periodText, resolveImageId } from "@/lib/calc";
+import { QUARTERS, QUARTER_NAME, ROADMAP_ITEMS, ROADMAP_STATUS_VN, formatDue, ownerName, quarterOf, roadmapItem, type RoadmapStatus } from "@/lib/roadmap";
 import { DAY_CODES, STATUSES, type Task, type WeekData } from "@/lib/types";
 import { Badge, Button, Drawer, Field, Input, Modal, MultiChips, STATUS_VN, Select, Textarea, cx } from "./ui";
 import { useToast } from "./toast";
@@ -23,6 +24,13 @@ interface FormState {
   ai_uses: string;
   highlight: boolean;
   comment: string;
+  roadmap_id: string;
+}
+
+interface SaveResult {
+  row_id?: string;
+  warning?: string;
+  roadmap?: { changed?: RoadmapStatus; warning?: string };
 }
 
 function initial(task: Task | null, memberId: string): FormState {
@@ -42,8 +50,9 @@ function initial(task: Task | null, memberId: string): FormState {
       ai_uses: task.ai_uses,
       highlight: task.highlight,
       comment: task.comment,
+      roadmap_id: roadmapItem(task.roadmap_id) ? task.roadmap_id : "",
     };
-  return { member_id: memberId, client: "", task_name: "", start: "T2", end: "T2", qty: 1, md: 1, ai_effect_md: 0, status: "IN PROGRESS", tools: "", ai_area: "", ai_uses: "", highlight: false, comment: "" };
+  return { member_id: memberId, client: "", task_name: "", start: "T2", end: "T2", qty: 1, md: 1, ai_effect_md: 0, status: "IN PROGRESS", tools: "", ai_area: "", ai_uses: "", highlight: false, comment: "", roadmap_id: "" };
 }
 
 export function TaskDrawer({ open, task, week, onClose, onSaved }: { open: boolean; task: Task | null; week: WeekData; onClose: () => void; onSaved: (rowId?: string) => Promise<void> }) {
@@ -109,6 +118,12 @@ export function TaskDrawer({ open, task, week, onClose, onSaved }: { open: boole
   const imageId = task ? resolveImageId(task, week) : null;
   const toolOptions = useMemo(() => [...week.lists.aem_tools, ...week.lists.ai_tools], [week]);
 
+  const notify = (r: SaveResult) => {
+    if (r.warning) toast("warning", r.warning);
+    if (r.roadmap?.warning) toast("warning", r.roadmap.warning);
+    if (r.roadmap?.changed) toast("info", `Lộ trình AI: «${roadmapItem(f.roadmap_id)?.title}» chuyển sang ${ROADMAP_STATUS_VN[r.roadmap.changed]}`);
+  };
+
   const save = async () => {
     setErr("");
     if (!f.task_name.trim()) {
@@ -120,15 +135,15 @@ export function TaskDrawer({ open, task, week, onClose, onSaved }: { open: boole
     try {
       const payload = { task: { ...f, task_name: f.task_name.trim() } };
       if (task) {
-        const r = await api<{ warning?: string }>(`/api/tasks/${task.row_id}`, { method: "PUT", body: { ...payload, updated_at: task.updated_at } });
+        const r = await api<SaveResult>(`/api/tasks/${task.row_id}`, { method: "PUT", body: { ...payload, updated_at: task.updated_at } });
         toast("success", "Đã lưu công việc");
-        if (r.warning) toast("warning", r.warning);
+        notify(r);
         onClose(); // sửa xong thì đóng form
         await onSaved(); // không truyền rowId: chỉ tải lại dữ liệu, không mở lại form
       } else {
-        const r = await api<{ row_id: string; warning?: string }>("/api/tasks", { body: payload });
+        const r = await api<SaveResult>("/api/tasks", { body: payload });
         toast("success", "Đã thêm công việc. Bạn có thể upload ảnh sản phẩm ở tab Ảnh.");
-        if (r.warning) toast("warning", r.warning);
+        notify(r);
         justCreated.current = true;
         await onSaved(r.row_id);
       }
@@ -273,6 +288,20 @@ export function TaskDrawer({ open, task, week, onClose, onSaved }: { open: boole
             </Field>
             <Field label="Tên công việc" required className="sm:col-span-2" hint="Gõ tiếng Việt được: khi lưu, tự dịch sang tiếng Anh">
               <Input value={f.task_name} onChange={(e) => set("task_name", e.target.value)} maxLength={300} placeholder="VD: Hero Banner component từ ảnh thiết kế" />
+            </Field>
+            <Field label="Thuộc lộ trình" className="sm:col-span-2" hint={f.roadmap_id ? "Khi gắn hoặc đổi trạng thái công việc, việc lộ trình tự chuyển Đang làm / Xong" : "Chọn việc trong Lộ trình AI mà công việc này phục vụ (không bắt buộc)"}>
+              <Select value={f.roadmap_id} onChange={(e) => set("roadmap_id", e.target.value)}>
+                <option value="">Không thuộc lộ trình</option>
+                {QUARTERS.map((q) => (
+                  <optgroup key={q} label={QUARTER_NAME[q]}>
+                    {ROADMAP_ITEMS.filter((i) => quarterOf(i.due) === q).map((i) => (
+                      <option key={i.id} value={i.id}>
+                        {formatDue(i.due).slice(3, 8)} · {ownerName(i.owner)} · {i.title}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </Select>
             </Field>
             <div className="grid grid-cols-2 gap-3">
               <Field label="Bắt đầu">

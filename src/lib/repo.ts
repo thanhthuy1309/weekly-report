@@ -69,7 +69,7 @@ const S = {
   log: "Export_Log",
 } as const;
 
-const TASK_NEW_COLS = ["row_id", "updated_at", "updated_by", "image_file_id"];
+const TASK_NEW_COLS = ["row_id", "updated_at", "updated_by", "image_file_id", "roadmap_id"];
 const MEMBER_NEW_COLS = ["active", "sort_order"];
 /** Cột Tasks do công thức của Sheet gốc tính: có công thức thì không bao giờ ghi đè. */
 const TASK_DERIVED = new Set(["period", "ai_used", "member_name (auto)", "check (auto)"]);
@@ -138,6 +138,7 @@ function toTask(t: Table, r: Row): Task {
     comment: str(get(t, r, "comment")),
     image_path: str(get(t, r, "image_path")),
     image_file_id: str(get(t, r, "image_file_id")),
+    roadmap_id: str(get(t, r, "roadmap_id")),
     updated_at: str(get(t, r, "updated_at")),
     updated_by: str(get(t, r, "updated_by")),
   };
@@ -330,6 +331,7 @@ export interface TaskInput {
   ai_uses: string;
   highlight: boolean;
   comment: string;
+  roadmap_id?: string;
 }
 
 function taskFields(t: TaskInput, aiTools: string[]): Record<string, Cell> {
@@ -350,6 +352,7 @@ function taskFields(t: TaskInput, aiTools: string[]): Record<string, Cell> {
     ai_used: isAiUsed(t.tools, aiTools),
     highlight: t.highlight,
     comment: t.comment,
+    ...(t.roadmap_id !== undefined && { roadmap_id: t.roadmap_id }),
   };
 }
 

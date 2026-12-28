@@ -1,7 +1,7 @@
 import "server-only";
 import { env } from "./env";
 import { HttpError } from "./errors";
-import { ROADMAP_ITEMS, ROADMAP_STATUSES, type RoadmapStatus } from "./roadmap";
+import { ROADMAP_STATUSES, roadmapItem, statusFromTasks, type RoadmapStatus } from "./roadmap";
 import { appendRows, ensureColumns, ensureSheet, forgetTitles, get, readTables, str, updateCells, type Row, type Table } from "./sheets";
 
 const SHEET = "Roadmap";
@@ -50,13 +50,14 @@ export async function readRoadmap(): Promise<Record<string, RoadmapRow>> {
   return Object.fromEntries([...currentRows(t)].map(([id, r]) => [id, toRow(t, r)]));
 }
 
+/** expectedUpdatedAt = null: ghi không cần so phiên bản (tự đổi theo công việc). */
 export async function saveRoadmap(
   id: string,
   patch: { status?: RoadmapStatus; note?: string },
-  expectedUpdatedAt: string,
+  expectedUpdatedAt: string | null,
   userId: string,
 ): Promise<RoadmapRow> {
-  const item = ROADMAP_ITEMS.find((i) => i.id === id);
+  const item = roadmapItem(id);
   if (!item) throw new HttpError(404, "Không tìm thấy việc này trong lộ trình");
 
   let t = await readSheet();
@@ -74,7 +75,7 @@ export async function saveRoadmap(
 
   const row = currentRows(t).get(id);
   const cur: RoadmapRow = row ? toRow(t, row) : { status: "TODO", note: "", updated_at: "", updated_by: "" };
-  if (cur.updated_at !== expectedUpdatedAt) throw new HttpError(409, "Việc này vừa được người khác cập nhật. Đã tải lại bản mới nhất, vui lòng kiểm tra rồi lưu lại.");
+  if (expectedUpdatedAt !== null && cur.updated_at !== expectedUpdatedAt) throw new HttpError(409, "Việc này vừa được người khác cập nhật. Đã tải lại bản mới nhất, vui lòng kiểm tra rồi lưu lại.");
 
   const next: RoadmapRow = {
     status: patch.status ?? cur.status,
@@ -86,4 +87,24 @@ export async function saveRoadmap(
   if (row) await updateCells(env.sheetId, t, [{ rowNumber: row.rowNumber, fields }]);
   else await appendRows(env.sheetId, t, [fields]);
   return next;
+}
+
+/**
+ * Đổi trạng thái việc lộ trình theo các công việc đang gắn: tất cả DONE thì Xong, còn lại là Đang làm.
+ * Công việc đã lưu xong trước đó nên lỗi ở đây chỉ trả về warning, không làm hỏng thao tác lưu.
+ */
+export async function syncRoadmapStatus(
+  id: string,
+  loadTasks: () => Promise<{ roadmap_id: string; status: string }[]>,
+  userId: string,
+): Promise<{ changed?: RoadmapStatus; warning?: string }> {
+  try {
+    const status = statusFromTasks(await loadTasks(), id);
+    if (!status || (await readRoadmap())[id]?.status === status) return {};
+    await saveRoadmap(id, { status }, null, userId);
+    return { changed: status };
+  } catch (e) {
+    console.error("Không cập nhật được lộ trình", e);
+    return { warning: `Đã lưu công việc nhưng chưa cập nhật được Lộ trình AI: ${e instanceof Error ? e.message : e}` };
+  }
 }

@@ -164,6 +164,15 @@ export async function ensureColumns(spreadsheetId: string, t: Table, cols: strin
   const missing = cols.filter((c) => colIndex(t, c) < 0);
   if (!missing.length) return;
   const start = t.header.length;
+  // Lưới của sheet có thể vừa khít số cột đang dùng: nới ra trước, nếu không Google từ chối ghi
+  const meta = await sheetsApi().spreadsheets.get({ spreadsheetId, fields: "sheets.properties(sheetId,title,gridProperties.columnCount)" });
+  const p = meta.data.sheets?.find((s) => s.properties?.title === t.sheet)?.properties;
+  const lack = start + missing.length - (p?.gridProperties?.columnCount ?? Infinity);
+  if (lack > 0)
+    await sheetsApi().spreadsheets.batchUpdate({
+      spreadsheetId,
+      requestBody: { requests: [{ appendDimension: { sheetId: p?.sheetId, dimension: "COLUMNS", length: lack } }] },
+    });
   await sheetsApi().spreadsheets.values.update({
     spreadsheetId,
     range: `${q(t.sheet)}!${colLetter(start)}1`,

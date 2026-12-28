@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { roadmapItem } from "./roadmap";
 import { DAY_CODES } from "./types";
 
 const day = z.enum(DAY_CODES);
@@ -20,6 +21,11 @@ export const taskSchema = z
     ai_area: text(500),
     ai_uses: text(2000),
     highlight: z.boolean(),
+    // không gửi (trang cũ đang mở lúc deploy) thì giữ nguyên liên kết đã có
+    roadmap_id: z
+      .string()
+      .refine((v) => !v || !!roadmapItem(v), "Việc lộ trình không tồn tại")
+      .optional(),
     comment: text(2000),
   })
   .refine((t) => DAY_CODES.indexOf(t.end) >= DAY_CODES.indexOf(t.start), { message: "Ngày kết thúc không được trước ngày bắt đầu", path: ["end"] });

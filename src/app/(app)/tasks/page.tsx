@@ -4,11 +4,17 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Plus, Search } from "lucide-react";
 import { api, canEdit, errMsg, useApp } from "@/lib/client";
 import { activeMembers } from "@/lib/calc";
+import { QUARTERS, QUARTER_NAME, quarterOf, roadmapItem } from "@/lib/roadmap";
 import { STATUSES } from "@/lib/types";
 import { TaskTable } from "@/components/TaskTable";
 import { TaskDrawer } from "@/components/TaskDrawer";
 import { Button, Input, PageHeader, STATUS_VN, Select, Spinner } from "@/components/ui";
 import { useToast } from "@/components/toast";
+
+const phaseOf = (roadmapId: string) => {
+  const item = roadmapItem(roadmapId);
+  return item ? String(quarterOf(item.due)) : "none";
+};
 
 function TasksInner() {
   const { week, me, reload } = useApp();
@@ -17,6 +23,7 @@ function TasksInner() {
   const router = useRouter();
   const [member, setMember] = useState<string>(me.role === "member" && me.member_id ? me.member_id : "");
   const [status, setStatus] = useState("");
+  const [phase, setPhase] = useState(""); // "1".."4" | "none"
   const [q, setQ] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
@@ -36,9 +43,10 @@ function TasksInner() {
       (t) =>
         (!member || t.member_id === member) &&
         (!status || t.status === status) &&
+        (!phase || phase === phaseOf(t.roadmap_id)) &&
         (!s || `${t.task_name} ${t.client} ${t.tools} ${t.comment}`.toLowerCase().includes(s)),
     );
-  }, [week, member, status, q]);
+  }, [week, member, status, phase, q]);
 
   if (!week) return <Spinner />;
   const members = activeMembers(week.members);
@@ -94,6 +102,15 @@ function TasksInner() {
               {STATUS_VN[s]}
             </option>
           ))}
+        </Select>
+        <Select value={phase} onChange={(e) => setPhase(e.target.value)} className="col-span-2 min-w-0 sm:w-auto sm:min-w-44" aria-label="Lọc theo giai đoạn lộ trình">
+          <option value="">Mọi giai đoạn</option>
+          {QUARTERS.map((n) => (
+            <option key={n} value={n}>
+              {QUARTER_NAME[n]}
+            </option>
+          ))}
+          <option value="none">Không thuộc lộ trình</option>
         </Select>
         <div className="relative col-span-2 sm:min-w-56 sm:flex-1 sm:max-w-xs">
           <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted" />

@@ -63,6 +63,7 @@ export interface Task {
   comment: string;
   image_path: string;
   image_file_id: string;
+  roadmap_id: string; // việc trong Lộ trình AI (src/lib/roadmap.ts), trống = không thuộc lộ trình
   updated_at: string;
   updated_by: string;
 }

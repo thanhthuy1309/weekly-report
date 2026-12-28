@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Loader2, MessageSquarePlus, Pencil } from "lucide-react";
 import {
   PEOPLE,
+  QUARTERS,
   QUARTER_NAME,
   ROADMAP_ITEMS,
   ROADMAP_STATUSES,
@@ -25,7 +26,6 @@ import { Badge, Button, Empty, Textarea, cx } from "@/components/ui";
 export type RoadmapPatch = { status?: RoadmapStatus; note?: string };
 type OnSave = (id: string, patch: RoadmapPatch) => Promise<boolean>;
 
-const QUARTERS: Quarter[] = [1, 2, 3, 4];
 const STATUS_ON: Record<RoadmapStatus, string> = { TODO: "bg-navy-500 text-white", DOING: "bg-st-progress text-white", DONE: "bg-st-done text-white" };
 
 function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {

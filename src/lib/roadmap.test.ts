@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { COVERAGE, ROADMAP_ITEMS, daysBetween, formatDue, quarterOf, summarize, urgency, type RoadmapEntry } from "./roadmap";
+import { COVERAGE, ROADMAP_ITEMS, daysBetween, formatDue, quarterOf, statusFromTasks, summarize, urgency, type RoadmapEntry } from "./roadmap";
 
 // Sheet giả trong bộ nhớ: test không bao giờ chạm Google Sheet thật.
 const fake = vi.hoisted(() => ({ values: null as null | (string | number)[][] }));
@@ -31,7 +31,7 @@ vi.mock("./sheets", async (orig) => {
     },
   };
 });
-import { readRoadmap, saveRoadmap } from "./roadmapRepo";
+import { readRoadmap, saveRoadmap, syncRoadmapStatus } from "./roadmapRepo";
 
 const done: RoadmapEntry = { status: "DONE", note: "", updated_at: "", updated_by_name: "" };
 
@@ -94,5 +94,29 @@ describe("lưu tiến độ", () => {
       ["a01", "", "TODO", "", "2027-01-01T00:00:00.000Z", "u2"],
     ];
     expect((await readRoadmap()).a01.status).toBe("DONE");
+  });
+});
+
+describe("tự đổi trạng thái theo công việc", () => {
+  const t = (status: string, roadmap_id = "a01") => ({ status, roadmap_id });
+  beforeEach(() => {
+    fake.values = null;
+  });
+  it("tất cả DONE thì Xong, còn việc chưa DONE thì Đang làm, không gắn thì bỏ qua", () => {
+    expect(statusFromTasks([t("DONE"), t("DONE"), t("HOLDING", "a02")], "a01")).toBe("DONE");
+    expect(statusFromTasks([t("DONE"), t("WAITING F/B")], "a01")).toBe("DOING");
+    expect(statusFromTasks([t("DONE", "")], "a01")).toBeNull();
+  });
+  it("ghi trạng thái mới, giữ ghi chú, mở lại việc đã Xong", async () => {
+    await saveRoadmap("a01", { note: "ghi chú" }, "", "u1");
+    expect(await syncRoadmapStatus("a01", async () => [t("DONE")], "u2")).toEqual({ changed: "DONE" });
+    expect((await readRoadmap()).a01).toMatchObject({ status: "DONE", note: "ghi chú", updated_by: "u2" });
+    expect(await syncRoadmapStatus("a01", async () => [t("DONE")], "u3")).toEqual({});
+    expect(await syncRoadmapStatus("a01", async () => [t("DONE"), t("IN PROGRESS")], "u3")).toEqual({ changed: "DOING" });
+  });
+  it("lỗi thì trả warning, không ném lỗi", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const r = await syncRoadmapStatus("a01", async () => { throw new Error("mất mạng"); }, "u1");
+    expect(r.warning).toContain("mất mạng");
   });
 });

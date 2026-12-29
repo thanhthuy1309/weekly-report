@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { roadmapItem } from "./roadmap";
+import { linkedItem, normalizeLink } from "./roadmap";
 import { DAY_CODES } from "./types";
 
 const day = z.enum(DAY_CODES);
@@ -24,7 +24,9 @@ export const taskSchema = z
     // không gửi (trang cũ đang mở lúc deploy) thì giữ nguyên liên kết đã có
     roadmap_id: z
       .string()
-      .refine((v) => !v || !!roadmapItem(v), "Việc lộ trình không tồn tại")
+      .max(60)
+      .transform(normalizeLink)
+      .refine((v) => !v || !!linkedItem(v), "Việc lộ trình không tồn tại")
       .optional(),
     comment: text(2000),
   })

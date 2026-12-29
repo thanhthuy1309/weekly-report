@@ -1,4 +1,4 @@
-import { COVERAGE, KICKOFF, PEOPLE, ROADMAP_ITEMS, daysBetween, statusOf, summarize, type RoadmapProgress } from "@/lib/roadmap";
+import { COVERAGE, KICKOFF, PEOPLE, ROADMAP_ITEMS, daysBetween, statusOf, summarize, type RoadmapData } from "@/lib/roadmap";
 import { Card, cx } from "@/components/ui";
 
 const PHASES = [
@@ -95,8 +95,8 @@ function Timeline({ today }: { today: string }) {
   );
 }
 
-export function RoadmapOverview({ progress, today }: { progress: RoadmapProgress; today: string }) {
-  const s = summarize(ROADMAP_ITEMS, progress, today);
+export function RoadmapOverview({ data, today }: { data: RoadmapData; today: string }) {
+  const s = summarize(ROADMAP_ITEMS, (i) => statusOf(data, i.id), today);
   const pct = Math.round((s.done / s.total) * 100);
   const toKick = daysBetween(today, KICKOFF);
   return (
@@ -125,7 +125,7 @@ export function RoadmapOverview({ progress, today }: { progress: RoadmapProgress
                 {c.month} · {c.level}
               </p>
               <p className="text-lg font-semibold text-navy-800 tabular">
-                {c.ids.filter((id) => statusOf(progress, id) === "DONE").length} / {PEOPLE.length} người
+                {c.ids.filter((id) => statusOf(data, id) === "DONE").length} / {PEOPLE.length} người
               </p>
               <p className="text-xs text-muted">đã nộp hồ sơ · {c.goal}</p>
             </div>

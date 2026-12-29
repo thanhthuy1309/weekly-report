@@ -25,6 +25,7 @@ import {
   type Row,
   type Table,
 } from "./sheets";
+import { normalizeLink } from "./roadmap";
 import {
   activeMembers,
   availableMd,
@@ -138,7 +139,7 @@ function toTask(t: Table, r: Row): Task {
     comment: str(get(t, r, "comment")),
     image_path: str(get(t, r, "image_path")),
     image_file_id: str(get(t, r, "image_file_id")),
-    roadmap_id: str(get(t, r, "roadmap_id")),
+    roadmap_id: normalizeLink(str(get(t, r, "roadmap_id"))),
     updated_at: str(get(t, r, "updated_at")),
     updated_by: str(get(t, r, "updated_by")),
   };

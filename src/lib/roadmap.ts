@@ -6,7 +6,8 @@ export type RoadmapStatus = (typeof ROADMAP_STATUSES)[number];
 export const ROADMAP_STATUS_VN: Record<RoadmapStatus, string> = { TODO: "Chưa làm", DOING: "Đang làm", DONE: "Xong" };
 
 export type PersonKey = "m1" | "m2" | "m3";
-export type Owner = PersonKey | "all";
+export const OWNERS = ["m1", "m2", "m3", "all"] as const;
+export type Owner = (typeof OWNERS)[number];
 export type Quarter = 1 | 2 | 3 | 4;
 
 export interface Person {
@@ -35,6 +36,22 @@ export interface RoadmapEntry {
   updated_by_name: string;
 }
 export type RoadmapProgress = Record<string, RoadmapEntry>;
+
+/** Mục con do thành viên tự thêm, lưu trong sheet Roadmap_Subitems. */
+export interface SubItem {
+  id: string; // "<id việc cha>.<ngẫu nhiên>"
+  item_id: string;
+  title: string;
+  owner: Owner;
+  status: RoadmapStatus;
+  updated_at: string;
+  updated_by_name: string;
+}
+export const SUB_TITLE_MAX = 300;
+export interface RoadmapData {
+  progress: RoadmapProgress;
+  subs: SubItem[];
+}
 
 export const KICKOFF = "2027-01-04";
 
@@ -147,34 +164,13 @@ export const ROADMAP_ITEMS: RoadmapItem[] = [
 export const QUARTERS: Quarter[] = [1, 2, 3, 4];
 export const QUARTER_NAME: Record<Quarter, string> = { 1: "Q1 · Nền tảng", 2: "Q2 · Thí điểm", 3: "Q3 · Mở rộng", 4: "Q4 · Native" };
 
-/**
- * Việc cả nhóm mà mỗi người phải tự làm phần của mình: tách thành 3 mục con, lưu theo id `<việc>-<người>`.
- * Việc họp chung (kick-off, chốt bộ công cụ, chứng nhận quý) không nằm ở đây: một người xác nhận là đủ.
- */
-const SPLIT_LABEL: Record<string, string> = {
-  a07: "Nộp mẫu đo của mình",
-  a13: "Tài liệu hóa repository mình phụ trách",
-  d05: "Nộp đóng góp của mình",
-  ...Object.fromEntries(ROADMAP_ITEMS.filter((i) => i.id.startsWith("mt")).map((i) => [i.id, "Ghi chỉ số của mình"])),
-};
-export interface SubItem extends RoadmapItem {
-  owner: PersonKey;
-  parentId: string;
-  label: string;
-}
-const SUBS = new Map<string, SubItem[]>(
-  ROADMAP_ITEMS.filter((i) => SPLIT_LABEL[i.id]).map((i) => [
-    i.id,
-    PEOPLE.map((p) => ({ ...i, id: `${i.id}-${p.key}`, owner: p.key, title: `${i.title} (${p.name})`, parentId: i.id, label: SPLIT_LABEL[i.id] })),
-  ]),
-);
-/** 3 mục con của việc cả nhóm, rỗng nếu việc không tách. */
-export const subItems = (id: string): SubItem[] => SUBS.get(id) ?? [];
-const PARENT_OF = new Map([...SUBS.values()].flat().map((s) => [s.id, s.parentId]));
-export const parentOf = (id: string) => PARENT_OF.get(id);
-
-const ITEM_BY_ID = new Map<string, RoadmapItem>([...ROADMAP_ITEMS, ...[...SUBS.values()].flat()].map((i) => [i.id, i]));
+const ITEM_BY_ID = new Map(ROADMAP_ITEMS.map((i) => [i.id, i]));
 export const roadmapItem = (id: string) => ITEM_BY_ID.get(id);
+export const isSubId = (id: string) => id.includes(".");
+/** Việc lộ trình mà một liên kết trỏ tới: id việc, hoặc id mục con thì lấy việc cha. */
+export const linkedItem = (id: string) => roadmapItem(id.split(".")[0]);
+/** Mục con viết cứng của bản trước (vd "a07-m1") không còn: đưa liên kết về việc cha. */
+export const normalizeLink = (id: string) => id.replace(/^(\w+)-m[123]$/, "$1");
 export const ownerName = (o: Owner) => PEOPLE.find((p) => p.key === o)?.name ?? "Cả nhóm";
 
 /** Hồ sơ phải nộp để tính số người đạt ở từng mốc quý. */
@@ -199,16 +195,25 @@ export function localToday(now = new Date()): string {
 export const daysBetween = (from: string, to: string) => Math.round((utc(to) - utc(from)) / 86400000);
 export const quarterOf = (due: string) => (Math.floor((Number(due.slice(5, 7)) - 1) / 3) + 1) as Quarter;
 export const formatDue = (iso: string) => `${WEEKDAY[new Date(utc(iso)).getUTCDay()]} ${iso.slice(8)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
-/** Việc đã tách: tính từ 3 mục con. Mục con chưa có dòng riêng thì theo trạng thái đã lưu ở việc cha trước khi tách. */
-export function statusOf(p: RoadmapProgress, id: string): RoadmapStatus {
-  const subs = subItems(id);
-  if (!subs.length) return p[id]?.status ?? p[parentOf(id) ?? ""]?.status ?? "TODO";
-  const all = subs.map((s) => statusOf(p, s.id));
-  return all.every((s) => s === "DONE") ? "DONE" : all.every((s) => s === "TODO") ? "TODO" : "DOING";
+export const subsOf = (d: RoadmapData, id: string) => d.subs.filter((s) => s.item_id === id);
+
+function combine(subs: SubItem[]): RoadmapStatus {
+  if (subs.every((s) => s.status === "DONE")) return "DONE";
+  return subs.every((s) => s.status === "TODO") ? "TODO" : "DOING";
 }
-/** Việc của một người. Việc đã tách thì chỉ lấy mục con của người đó. */
-export const itemsOf = (key: PersonKey): RoadmapItem[] =>
-  ROADMAP_ITEMS.filter((i) => i.owner === key || i.owner === "all").map((i) => subItems(i.id).find((s) => s.owner === key) ?? i);
+/** Có mục con thì tính từ mục con, chưa có thì theo trạng thái đã lưu của việc. */
+export function statusOf(d: RoadmapData, id: string): RoadmapStatus {
+  const subs = subsOf(d, id);
+  return subs.length ? combine(subs) : (d.progress[id]?.status ?? "TODO");
+}
+const isFor = (owner: Owner, key: PersonKey) => owner === key || owner === "all";
+/** Việc của một người: mình phụ trách, việc cả nhóm, hoặc có mục con giao cho mình. */
+export const itemsOf = (d: RoadmapData, key: PersonKey) => ROADMAP_ITEMS.filter((i) => isFor(i.owner, key) || subsOf(d, i.id).some((s) => isFor(s.owner, key)));
+/** Trạng thái tính riêng cho một người. Người phụ trách việc thì phải đợi mọi mục con, người khác chỉ tính mục của mình. */
+export function personStatus(d: RoadmapData, i: RoadmapItem, key: PersonKey): RoadmapStatus {
+  const mine = i.owner === key ? [] : subsOf(d, i.id).filter((s) => isFor(s.owner, key));
+  return mine.length ? combine(mine) : statusOf(d, i.id);
+}
 
 /** Trạng thái việc lộ trình suy từ các công việc đang gắn với nó. Không còn công việc nào gắn thì null (giữ nguyên). */
 export function statusFromTasks(tasks: { roadmap_id: string; status: string }[], id: string): RoadmapStatus | null {
@@ -224,10 +229,10 @@ export function urgency(i: RoadmapItem, status: RoadmapStatus, today: string): U
   return n < 0 ? "late" : n <= 14 ? "soon" : "none";
 }
 
-export function summarize(items: RoadmapItem[], p: RoadmapProgress, today: string) {
+export function summarize(items: RoadmapItem[], statusFor: (i: RoadmapItem) => RoadmapStatus, today: string) {
   const s = { total: items.length, done: 0, doing: 0, late: 0, soon: 0 };
   for (const i of items) {
-    const st = statusOf(p, i.id);
+    const st = statusFor(i);
     if (st === "DONE") s.done++;
     if (st === "DOING") s.doing++;
     const u = urgency(i, st, today);

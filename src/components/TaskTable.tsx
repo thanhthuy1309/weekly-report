@@ -1,13 +1,13 @@
 "use client";
 import { ArrowDown, ArrowUp, ImageIcon, ImageOff, Sparkles, Star } from "lucide-react";
 import { activeMembers, fmtQty, resolveImageId } from "@/lib/calc";
-import { QUARTER_NAME, quarterOf, roadmapItem } from "@/lib/roadmap";
+import { QUARTER_NAME, quarterOf, linkedItem } from "@/lib/roadmap";
 import type { Task, WeekData } from "@/lib/types";
 import { Badge, Empty, StatusBadge, cx } from "./ui";
 
 /** Giai đoạn và việc lộ trình mà công việc phục vụ. */
 function RoadmapTag({ id }: { id: string }) {
-  const item = roadmapItem(id);
+  const item = linkedItem(id);
   if (!item) return null;
   return (
     <span className="mt-1 flex min-w-0 items-center gap-1.5 text-xs text-muted" title={`Lộ trình AI: ${item.title}`}>

@@ -4,7 +4,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Plus, Search } from "lucide-react";
 import { api, canEdit, errMsg, useApp } from "@/lib/client";
 import { activeMembers } from "@/lib/calc";
-import { QUARTERS, QUARTER_NAME, quarterOf, roadmapItem } from "@/lib/roadmap";
+import { QUARTERS, QUARTER_NAME, quarterOf, linkedItem } from "@/lib/roadmap";
 import { STATUSES } from "@/lib/types";
 import { TaskTable } from "@/components/TaskTable";
 import { TaskDrawer } from "@/components/TaskDrawer";
@@ -12,7 +12,7 @@ import { Button, Input, PageHeader, STATUS_VN, Select, Spinner } from "@/compone
 import { useToast } from "@/components/toast";
 
 const phaseOf = (roadmapId: string) => {
-  const item = roadmapItem(roadmapId);
+  const item = linkedItem(roadmapId);
   return item ? String(quarterOf(item.due)) : "none";
 };
 

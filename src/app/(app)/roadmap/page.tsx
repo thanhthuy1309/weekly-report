@@ -2,13 +2,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { ApiError, api, errMsg } from "@/lib/client";
-import { ROADMAP_ITEMS, daysBetween, formatDue, localToday, statusOf, type RoadmapEntry, type RoadmapProgress } from "@/lib/roadmap";
+import { ROADMAP_ITEMS, daysBetween, formatDue, localToday, statusOf, type RoadmapData, type RoadmapEntry, type SubItem } from "@/lib/roadmap";
 import { Button, ErrorBox, PageHeader, Spinner, cx } from "@/components/ui";
 import { useToast } from "@/components/toast";
 import { RoadmapOverview } from "@/components/roadmap/Overview";
 import { RoadmapPeople } from "@/components/roadmap/People";
 import { RoadmapRhythm } from "@/components/roadmap/Rhythm";
-import { RoadmapTasks, type RoadmapPatch } from "@/components/roadmap/Tasks";
+import { RoadmapTasks, type RoadmapActions } from "@/components/roadmap/Tasks";
 
 const TABS = [
   { id: "over", label: "Tổng quan" },
@@ -18,8 +18,8 @@ const TABS = [
 ] as const;
 type TabId = (typeof TABS)[number]["id"];
 
-function NextMilestone({ progress, today }: { progress: RoadmapProgress; today: string }) {
-  const open = ROADMAP_ITEMS.filter((i) => statusOf(progress, i.id) !== "DONE");
+function NextMilestone({ data, today }: { data: RoadmapData; today: string }) {
+  const open = ROADMAP_ITEMS.filter((i) => statusOf(data, i.id) !== "DONE");
   if (!open.length) return <p className="mb-5 rounded-lg border border-line bg-white p-4 text-sm font-medium text-st-done">Toàn bộ việc trong lộ trình đã xong.</p>;
   const t = open[0]; // danh sách đã xếp theo hạn
   const n = daysBetween(today, t.due);
@@ -43,14 +43,14 @@ function NextMilestone({ progress, today }: { progress: RoadmapProgress; today: 
 export default function RoadmapPage() {
   const toast = useToast();
   const [tab, setTab] = useState<TabId>("over");
-  const [progress, setProgress] = useState<RoadmapProgress | null>(null);
+  const [data, setData] = useState<RoadmapData | null>(null);
   const [err, setErr] = useState("");
   const [loading, setLoading] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      setProgress((await api<{ progress: RoadmapProgress }>("/api/roadmap")).progress);
+      setData(await api<RoadmapData>("/api/roadmap"));
       setErr("");
     } catch (e) {
       setErr(errMsg(e));
@@ -62,21 +62,40 @@ export default function RoadmapPage() {
     void load();
   }, [load]);
 
-  /** Trả true khi lưu được. Xung đột thì tải lại bản mới nhất, phần đang gõ dở vẫn giữ ở dòng việc. */
-  const save = async (id: string, patch: RoadmapPatch): Promise<boolean> => {
+  /** Trả true khi lưu được. Bản đang xem đã cũ thì tải lại bản mới nhất, phần đang gõ dở vẫn giữ ở dòng việc. */
+  const run = async (msg: string, call: () => Promise<(d: RoadmapData) => RoadmapData>): Promise<boolean> => {
     try {
-      const { entry } = await api<{ entry: RoadmapEntry }>(`/api/roadmap/${id}`, {
-        method: "PUT",
-        body: { ...patch, updated_at: progress?.[id]?.updated_at ?? "" },
-      });
-      setProgress((p) => ({ ...p, [id]: entry }));
-      toast("success", "Đã lưu tiến độ");
+      const apply = await call();
+      setData((d) => d && apply(d));
+      toast("success", msg);
       return true;
     } catch (e) {
-      if (e instanceof ApiError && e.status === 409) await load();
+      if (e instanceof ApiError && (e.status === 409 || e.status === 404)) await load();
       toast("error", errMsg(e));
       return false;
     }
+  };
+  const actions: RoadmapActions = {
+    save: (id, patch) =>
+      run("Đã lưu tiến độ", async () => {
+        const { entry } = await api<{ entry: RoadmapEntry }>(`/api/roadmap/${id}`, { method: "PUT", body: { ...patch, updated_at: data?.progress[id]?.updated_at ?? "" } });
+        return (d) => ({ ...d, progress: { ...d.progress, [id]: entry } });
+      }),
+    addSub: (itemId, input) =>
+      run("Đã thêm mục con", async () => {
+        const { sub } = await api<{ sub: SubItem }>("/api/roadmap/subitems", { method: "POST", body: { item_id: itemId, ...input } });
+        return (d) => ({ ...d, subs: [...d.subs.filter((s) => s.id !== sub.id), sub] });
+      }),
+    saveSub: (cur, patch) =>
+      run("Đã lưu mục con", async () => {
+        const { sub } = await api<{ sub: SubItem }>(`/api/roadmap/subitems/${cur.id}`, { method: "PUT", body: { ...patch, updated_at: cur.updated_at } });
+        return (d) => ({ ...d, subs: d.subs.map((s) => (s.id === sub.id ? sub : s)) });
+      }),
+    deleteSub: (id) =>
+      run("Đã xóa mục con", async () => {
+        await api(`/api/roadmap/subitems/${id}`, { method: "DELETE" });
+        return (d) => ({ ...d, subs: d.subs.filter((s) => s.id !== id) });
+      }),
   };
 
   const today = localToday();
@@ -96,11 +115,11 @@ export default function RoadmapPage() {
           <ErrorBox error={`Không tải được tiến độ: ${err}`} onRetry={() => void load()} />
         </div>
       )}
-      {!progress ? (
+      {!data ? (
         !err && <Spinner />
       ) : (
         <>
-          <NextMilestone progress={progress} today={today} />
+          <NextMilestone data={data} today={today} />
           <div role="tablist" aria-label="Lộ trình AI" className="mb-5 flex gap-1 overflow-x-auto border-b border-line">
             {TABS.map((t) => (
               <button
@@ -122,9 +141,9 @@ export default function RoadmapPage() {
           {TABS.map((t) => (
             // giữ các tab luôn được dựng để không mất ghi chú đang gõ dở khi chuyển tab
             <div key={t.id} id={`panel-${t.id}`} role="tabpanel" aria-labelledby={`tab-${t.id}`} hidden={tab !== t.id}>
-              {t.id === "over" && <RoadmapOverview progress={progress} today={today} />}
-              {t.id === "tasks" && <RoadmapTasks progress={progress} today={today} onSave={save} />}
-              {t.id === "people" && <RoadmapPeople progress={progress} today={today} />}
+              {t.id === "over" && <RoadmapOverview data={data} today={today} />}
+              {t.id === "tasks" && <RoadmapTasks data={data} today={today} actions={actions} />}
+              {t.id === "people" && <RoadmapPeople data={data} today={today} />}
               {t.id === "rhythm" && <RoadmapRhythm />}
             </div>
           ))}

@@ -4,7 +4,7 @@ import imageCompression from "browser-image-compression";
 import { ImageUp, Trash2 } from "lucide-react";
 import { ApiError, api, canEdit, errMsg, isManager, uploadToAppsScript, useApp } from "@/lib/client";
 import { activeMembers, isAiUsed, mdDays, periodText, resolveImageId } from "@/lib/calc";
-import { QUARTERS, QUARTER_NAME, ROADMAP_ITEMS, ROADMAP_STATUS_VN, formatDue, ownerName, quarterOf, roadmapItem, subItems, type RoadmapStatus } from "@/lib/roadmap";
+import { QUARTERS, QUARTER_NAME, ROADMAP_ITEMS, ROADMAP_STATUS_VN, formatDue, isSubId, linkedItem, ownerName, quarterOf, type RoadmapData, type RoadmapStatus, type SubItem } from "@/lib/roadmap";
 import { DAY_CODES, STATUSES, type Task, type WeekData } from "@/lib/types";
 import { Badge, Button, Drawer, Field, Input, Modal, MultiChips, STATUS_VN, Select, Textarea, cx } from "./ui";
 import { useToast } from "./toast";
@@ -50,7 +50,7 @@ function initial(task: Task | null, memberId: string): FormState {
       ai_uses: task.ai_uses,
       highlight: task.highlight,
       comment: task.comment,
-      roadmap_id: roadmapItem(task.roadmap_id) ? task.roadmap_id : "",
+      roadmap_id: linkedItem(task.roadmap_id) ? task.roadmap_id : "",
     };
   return { member_id: memberId, client: "", task_name: "", start: "T2", end: "T2", qty: 1, md: 1, ai_effect_md: 0, status: "IN PROGRESS", tools: "", ai_area: "", ai_uses: "", highlight: false, comment: "", roadmap_id: "" };
 }
@@ -103,6 +103,21 @@ export function TaskDrawer({ open, task, week, onClose, onSaved }: { open: boole
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, task?.row_id, task?.updated_at]);
 
+  // Mục con của lộ trình do thành viên tự thêm nên phải tải. Lỗi thì vẫn chọn được việc cha.
+  const [subs, setSubs] = useState<SubItem[] | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    api<RoadmapData>("/api/roadmap")
+      .then((d) => live && setSubs(d.subs))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [open]);
+  const linkedSub = subs?.find((s) => s.id === f.roadmap_id);
+  const parentHasSubs = !!subs?.some((s) => s.item_id === f.roadmap_id);
+
   const editable = task ? canEdit(me, task.member_id) : true;
   const memberOptions = isManager(me) ? members : members.filter((m) => m.member_id === me.member_id);
   const set = <K extends keyof FormState>(k: K, v: FormState[K]) => setF((x) => ({ ...x, [k]: v }));
@@ -121,7 +136,7 @@ export function TaskDrawer({ open, task, week, onClose, onSaved }: { open: boole
   const notify = (r: SaveResult) => {
     if (r.warning) toast("warning", r.warning);
     if (r.roadmap?.warning) toast("warning", r.roadmap.warning);
-    if (r.roadmap?.changed) toast("info", `Lộ trình AI: «${roadmapItem(f.roadmap_id)?.title}» chuyển sang ${ROADMAP_STATUS_VN[r.roadmap.changed]}`);
+    if (r.roadmap?.changed) toast("info", `Lộ trình AI: «${linkedSub?.title ?? linkedItem(f.roadmap_id)?.title}» chuyển sang ${ROADMAP_STATUS_VN[r.roadmap.changed]}`);
   };
 
   const save = async () => {
@@ -289,19 +304,29 @@ export function TaskDrawer({ open, task, week, onClose, onSaved }: { open: boole
             <Field label="Tên công việc" required className="sm:col-span-2" hint="Gõ tiếng Việt được: khi lưu, tự dịch sang tiếng Anh">
               <Input value={f.task_name} onChange={(e) => set("task_name", e.target.value)} maxLength={300} placeholder="VD: Hero Banner component từ ảnh thiết kế" />
             </Field>
-            <Field label="Thuộc lộ trình" className="sm:col-span-2" hint={f.roadmap_id ? "Khi gắn hoặc đổi trạng thái công việc, việc lộ trình tự chuyển Đang làm / Xong" : "Chọn việc trong Lộ trình AI mà công việc này phục vụ (không bắt buộc)"}>
+            <Field label="Thuộc lộ trình" className="sm:col-span-2" hint={parentHasSubs ? "Việc này có mục con nên trạng thái tính theo mục con. Chọn mục con để tự cập nhật tiến độ" : f.roadmap_id ? "Khi gắn hoặc đổi trạng thái công việc, việc lộ trình tự chuyển Đang làm / Xong" : "Chọn việc trong Lộ trình AI mà công việc này phục vụ (không bắt buộc)"}>
               <Select value={f.roadmap_id} onChange={(e) => set("roadmap_id", e.target.value)}>
                 <option value="">Không thuộc lộ trình</option>
-                {subItems(f.roadmap_id).length > 0 && <option value={f.roadmap_id}>Cả nhóm · {roadmapItem(f.roadmap_id)?.title} (đã tách, chọn lại theo người)</option>}
+                {isSubId(f.roadmap_id) && !linkedSub && (
+                  <option value={f.roadmap_id}>
+                    {subs ? "Mục con đã xóa" : "Mục con"} · {linkedItem(f.roadmap_id)?.title}
+                  </option>
+                )}
                 {QUARTERS.map((q) => (
                   <optgroup key={q} label={QUARTER_NAME[q]}>
-                    {ROADMAP_ITEMS.filter((i) => quarterOf(i.due) === q)
-                      .flatMap((i) => (subItems(i.id).length ? subItems(i.id) : [i]))
-                      .map((i) => (
+                    {ROADMAP_ITEMS.filter((i) => quarterOf(i.due) === q).flatMap((i) => [
                       <option key={i.id} value={i.id}>
                         {formatDue(i.due).slice(3, 8)} · {ownerName(i.owner)} · {i.title}
-                      </option>
-                    ))}
+                      </option>,
+                      ...(subs ?? [])
+                        .filter((s) => s.item_id === i.id)
+                        .map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {"\u00a0\u00a0\u00a0↳ "}
+                            {ownerName(s.owner)} · {s.title}
+                          </option>
+                        )),
+                    ])}
                   </optgroup>
                 ))}
               </Select>

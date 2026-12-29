@@ -1,14 +1,14 @@
-import { PEOPLE, formatDue, itemsOf, statusOf, summarize, type RoadmapProgress } from "@/lib/roadmap";
+import { PEOPLE, formatDue, itemsOf, personStatus, summarize, type RoadmapData } from "@/lib/roadmap";
 
-export function RoadmapPeople({ progress, today }: { progress: RoadmapProgress; today: string }) {
+export function RoadmapPeople({ data, today }: { data: RoadmapData; today: string }) {
   return (
     <>
-      <p className="mb-4 text-sm text-muted">Phân công theo bản chốt V9 và các trao đổi trước. Số việc của mỗi người gồm cả việc chung của nhóm; việc đã tách theo người chỉ tính phần của người đó.</p>
+      <p className="mb-4 text-sm text-muted">Phân công theo bản chốt V9 và các trao đổi trước. Số việc của mỗi người gồm cả việc chung của nhóm; việc chung có mục con thì chỉ tính mục giao cho người đó và mục của cả nhóm.</p>
       <div className="grid gap-4 lg:grid-cols-3">
         {PEOPLE.map((p) => {
-          const mine = itemsOf(p.key);
-          const s = summarize(mine, progress, today);
-          const next = mine.filter((i) => statusOf(progress, i.id) !== "DONE").slice(0, 4);
+          const mine = itemsOf(data, p.key);
+          const s = summarize(mine, (i) => personStatus(data, i, p.key), today);
+          const next = mine.filter((i) => personStatus(data, i, p.key) !== "DONE").slice(0, 4);
           return (
             <section key={p.key} className="rounded-xl border border-line bg-white p-4 sm:p-5">
               <h2 className="flex items-center gap-2 text-base font-semibold text-navy-800">

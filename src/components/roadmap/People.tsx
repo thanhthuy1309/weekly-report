@@ -1,12 +1,12 @@
-import { PEOPLE, ROADMAP_ITEMS, belongsTo, formatDue, statusOf, summarize, type RoadmapProgress } from "@/lib/roadmap";
+import { PEOPLE, formatDue, itemsOf, statusOf, summarize, type RoadmapProgress } from "@/lib/roadmap";
 
 export function RoadmapPeople({ progress, today }: { progress: RoadmapProgress; today: string }) {
   return (
     <>
-      <p className="mb-4 text-sm text-muted">Phân công theo bản chốt V9 và các trao đổi trước. Số việc của mỗi người gồm cả việc chung của nhóm.</p>
+      <p className="mb-4 text-sm text-muted">Phân công theo bản chốt V9 và các trao đổi trước. Số việc của mỗi người gồm cả việc chung của nhóm; việc đã tách theo người chỉ tính phần của người đó.</p>
       <div className="grid gap-4 lg:grid-cols-3">
         {PEOPLE.map((p) => {
-          const mine = ROADMAP_ITEMS.filter((i) => belongsTo(i, p.key));
+          const mine = itemsOf(p.key);
           const s = summarize(mine, progress, today);
           const next = mine.filter((i) => statusOf(progress, i.id) !== "DONE").slice(0, 4);
           return (

@@ -147,7 +147,33 @@ export const ROADMAP_ITEMS: RoadmapItem[] = [
 export const QUARTERS: Quarter[] = [1, 2, 3, 4];
 export const QUARTER_NAME: Record<Quarter, string> = { 1: "Q1 · Nền tảng", 2: "Q2 · Thí điểm", 3: "Q3 · Mở rộng", 4: "Q4 · Native" };
 
-const ITEM_BY_ID = new Map(ROADMAP_ITEMS.map((i) => [i.id, i]));
+/**
+ * Việc cả nhóm mà mỗi người phải tự làm phần của mình: tách thành 3 mục con, lưu theo id `<việc>-<người>`.
+ * Việc họp chung (kick-off, chốt bộ công cụ, chứng nhận quý) không nằm ở đây: một người xác nhận là đủ.
+ */
+const SPLIT_LABEL: Record<string, string> = {
+  a07: "Nộp mẫu đo của mình",
+  a13: "Tài liệu hóa repository mình phụ trách",
+  d05: "Nộp đóng góp của mình",
+  ...Object.fromEntries(ROADMAP_ITEMS.filter((i) => i.id.startsWith("mt")).map((i) => [i.id, "Ghi chỉ số của mình"])),
+};
+export interface SubItem extends RoadmapItem {
+  owner: PersonKey;
+  parentId: string;
+  label: string;
+}
+const SUBS = new Map<string, SubItem[]>(
+  ROADMAP_ITEMS.filter((i) => SPLIT_LABEL[i.id]).map((i) => [
+    i.id,
+    PEOPLE.map((p) => ({ ...i, id: `${i.id}-${p.key}`, owner: p.key, title: `${i.title} (${p.name})`, parentId: i.id, label: SPLIT_LABEL[i.id] })),
+  ]),
+);
+/** 3 mục con của việc cả nhóm, rỗng nếu việc không tách. */
+export const subItems = (id: string): SubItem[] => SUBS.get(id) ?? [];
+const PARENT_OF = new Map([...SUBS.values()].flat().map((s) => [s.id, s.parentId]));
+export const parentOf = (id: string) => PARENT_OF.get(id);
+
+const ITEM_BY_ID = new Map<string, RoadmapItem>([...ROADMAP_ITEMS, ...[...SUBS.values()].flat()].map((i) => [i.id, i]));
 export const roadmapItem = (id: string) => ITEM_BY_ID.get(id);
 export const ownerName = (o: Owner) => PEOPLE.find((p) => p.key === o)?.name ?? "Cả nhóm";
 
@@ -173,8 +199,16 @@ export function localToday(now = new Date()): string {
 export const daysBetween = (from: string, to: string) => Math.round((utc(to) - utc(from)) / 86400000);
 export const quarterOf = (due: string) => (Math.floor((Number(due.slice(5, 7)) - 1) / 3) + 1) as Quarter;
 export const formatDue = (iso: string) => `${WEEKDAY[new Date(utc(iso)).getUTCDay()]} ${iso.slice(8)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
-export const statusOf = (p: RoadmapProgress, id: string): RoadmapStatus => p[id]?.status ?? "TODO";
-export const belongsTo = (i: RoadmapItem, key: PersonKey) => i.owner === key || i.owner === "all";
+/** Việc đã tách: tính từ 3 mục con. Mục con chưa có dòng riêng thì theo trạng thái đã lưu ở việc cha trước khi tách. */
+export function statusOf(p: RoadmapProgress, id: string): RoadmapStatus {
+  const subs = subItems(id);
+  if (!subs.length) return p[id]?.status ?? p[parentOf(id) ?? ""]?.status ?? "TODO";
+  const all = subs.map((s) => statusOf(p, s.id));
+  return all.every((s) => s === "DONE") ? "DONE" : all.every((s) => s === "TODO") ? "TODO" : "DOING";
+}
+/** Việc của một người. Việc đã tách thì chỉ lấy mục con của người đó. */
+export const itemsOf = (key: PersonKey): RoadmapItem[] =>
+  ROADMAP_ITEMS.filter((i) => i.owner === key || i.owner === "all").map((i) => subItems(i.id).find((s) => s.owner === key) ?? i);
 
 /** Trạng thái việc lộ trình suy từ các công việc đang gắn với nó. Không còn công việc nào gắn thì null (giữ nguyên). */
 export function statusFromTasks(tasks: { roadmap_id: string; status: string }[], id: string): RoadmapStatus | null {

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { COVERAGE, ROADMAP_ITEMS, daysBetween, formatDue, quarterOf, statusFromTasks, summarize, urgency, type RoadmapEntry } from "./roadmap";
+import { COVERAGE, ROADMAP_ITEMS, daysBetween, formatDue, itemsOf, quarterOf, roadmapItem, statusFromTasks, statusOf, subItems, summarize, urgency, type RoadmapEntry } from "./roadmap";
 
 // Sheet giả trong bộ nhớ: test không bao giờ chạm Google Sheet thật.
 const fake = vi.hoisted(() => ({ values: null as null | (string | number)[][] }));
@@ -63,6 +63,42 @@ describe("tính toán", () => {
   it("chỉ Xong mới tính vào tiến độ", () => {
     const s = summarize(ROADMAP_ITEMS, { a01: done, a02: { ...done, status: "DOING" } }, "2027-01-05");
     expect(s).toMatchObject({ total: 58, done: 1, doing: 1, late: 1 });
+  });
+});
+
+describe("việc cả nhóm tách 3 mục con", () => {
+  beforeEach(() => {
+    fake.values = null;
+  });
+  it("tách đúng 14 việc, việc họp chung giữ một dòng", () => {
+    const all = ROADMAP_ITEMS.filter((i) => i.owner === "all");
+    const split = all.filter((i) => subItems(i.id).length);
+    expect(split).toHaveLength(14);
+    expect(split.every((i) => subItems(i.id).length === 3)).toBe(true);
+    expect(all.filter((i) => !split.includes(i)).map((i) => i.id)).toEqual(["a02", "a06", "a20", "b08", "c06", "d07"]);
+    expect(roadmapItem("a07-m2")).toMatchObject({ owner: "m2", parentId: "a07" });
+  });
+  it("việc cha chỉ Xong khi đủ 3 người, mỗi người tính phần mình", () => {
+    const p = { "a07-m1": done, "a07-m2": done };
+    expect(statusOf(p, "a07")).toBe("DOING");
+    expect(statusOf({ ...p, "a07-m3": done }, "a07")).toBe("DONE");
+    expect(statusOf({}, "a07")).toBe("TODO");
+    expect([summarize(itemsOf("m1"), p, "2027-01-05").done, summarize(itemsOf("m3"), p, "2027-01-05").done]).toEqual([1, 0]);
+  });
+  it("giữ tiến độ đã lưu trước khi tách, bỏ tích một người thì mở lại", () => {
+    expect(statusOf({ a07: done }, "a07")).toBe("DONE");
+    expect(statusOf({ a07: done, "a07-m1": { ...done, status: "TODO" } }, "a07")).toBe("DOING");
+  });
+  it("ghi được mục con và ghi chú việc cha, không ghi trạng thái việc cha", async () => {
+    await saveRoadmap("a07-m1", { status: "DONE" }, "", "u1");
+    await saveRoadmap("a07", { note: "đo xong tuần 1" }, "", "u1");
+    await expect(saveRoadmap("a07", { status: "DONE" }, "", "u1")).rejects.toMatchObject({ status: 400 });
+    expect(await readRoadmap()).toMatchObject({ "a07-m1": { status: "DONE" }, a07: { status: "TODO", note: "đo xong tuần 1" } });
+  });
+  it("công việc gắn mục con thì tự cập nhật, gắn việc cha cũ thì chỉ nhắc", async () => {
+    expect(await syncRoadmapStatus("a07-m2", async () => [{ roadmap_id: "a07-m2", status: "DONE" }], "u2")).toEqual({ changed: "DONE" });
+    expect((await syncRoadmapStatus("a07", async () => [{ roadmap_id: "a07", status: "DONE" }], "u2")).warning).toContain("đã tách");
+    expect(await readRoadmap()).not.toHaveProperty("a07");
   });
 });
 

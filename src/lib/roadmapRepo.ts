@@ -1,7 +1,7 @@
 import "server-only";
 import { env } from "./env";
 import { HttpError } from "./errors";
-import { ROADMAP_STATUSES, roadmapItem, statusFromTasks, type RoadmapStatus } from "./roadmap";
+import { ROADMAP_STATUSES, parentOf, roadmapItem, statusFromTasks, subItems, type RoadmapStatus } from "./roadmap";
 import { appendRows, ensureColumns, ensureSheet, forgetTitles, get, readTables, str, updateCells, type Row, type Table } from "./sheets";
 
 const SHEET = "Roadmap";
@@ -59,6 +59,7 @@ export async function saveRoadmap(
 ): Promise<RoadmapRow> {
   const item = roadmapItem(id);
   if (!item) throw new HttpError(404, "Không tìm thấy việc này trong lộ trình");
+  if (patch.status && subItems(id).length) throw new HttpError(400, "Việc này đã tách theo từng người, vui lòng tích mục của từng người");
 
   let t = await readSheet();
   if (!t.header.length) {
@@ -73,8 +74,10 @@ export async function saveRoadmap(
   }
   await ensureColumns(env.sheetId, t, COLS);
 
-  const row = currentRows(t).get(id);
-  const cur: RoadmapRow = row ? toRow(t, row) : { status: "TODO", note: "", updated_at: "", updated_by: "" };
+  const rows = currentRows(t);
+  const row = rows.get(id);
+  const parentRow = rows.get(parentOf(id) ?? ""); // tiến độ lưu trước khi tách
+  const cur: RoadmapRow = row ? toRow(t, row) : { status: parentRow ? toRow(t, parentRow).status : "TODO", note: "", updated_at: "", updated_by: "" };
   if (expectedUpdatedAt !== null && cur.updated_at !== expectedUpdatedAt) throw new HttpError(409, "Việc này vừa được người khác cập nhật. Đã tải lại bản mới nhất, vui lòng kiểm tra rồi lưu lại.");
 
   const next: RoadmapRow = {
@@ -98,6 +101,7 @@ export async function syncRoadmapStatus(
   loadTasks: () => Promise<{ roadmap_id: string; status: string }[]>,
   userId: string,
 ): Promise<{ changed?: RoadmapStatus; warning?: string }> {
+  if (subItems(id).length) return { warning: "Việc lộ trình này đã tách theo từng người. Chọn lại mục của người làm ở ô «Thuộc lộ trình» để tự cập nhật tiến độ." };
   try {
     const status = statusFromTasks(await loadTasks(), id);
     if (!status || (await readRoadmap())[id]?.status === status) return {};

@@ -4,7 +4,7 @@ import imageCompression from "browser-image-compression";
 import { ImageUp, Trash2 } from "lucide-react";
 import { ApiError, api, canEdit, errMsg, isManager, uploadToAppsScript, useApp } from "@/lib/client";
 import { activeMembers, isAiUsed, mdDays, periodText, resolveImageId } from "@/lib/calc";
-import { QUARTERS, QUARTER_NAME, ROADMAP_ITEMS, ROADMAP_STATUS_VN, formatDue, ownerName, quarterOf, roadmapItem, type RoadmapStatus } from "@/lib/roadmap";
+import { QUARTERS, QUARTER_NAME, ROADMAP_ITEMS, ROADMAP_STATUS_VN, formatDue, ownerName, quarterOf, roadmapItem, subItems, type RoadmapStatus } from "@/lib/roadmap";
 import { DAY_CODES, STATUSES, type Task, type WeekData } from "@/lib/types";
 import { Badge, Button, Drawer, Field, Input, Modal, MultiChips, STATUS_VN, Select, Textarea, cx } from "./ui";
 import { useToast } from "./toast";
@@ -292,9 +292,12 @@ export function TaskDrawer({ open, task, week, onClose, onSaved }: { open: boole
             <Field label="Thuộc lộ trình" className="sm:col-span-2" hint={f.roadmap_id ? "Khi gắn hoặc đổi trạng thái công việc, việc lộ trình tự chuyển Đang làm / Xong" : "Chọn việc trong Lộ trình AI mà công việc này phục vụ (không bắt buộc)"}>
               <Select value={f.roadmap_id} onChange={(e) => set("roadmap_id", e.target.value)}>
                 <option value="">Không thuộc lộ trình</option>
+                {subItems(f.roadmap_id).length > 0 && <option value={f.roadmap_id}>Cả nhóm · {roadmapItem(f.roadmap_id)?.title} (đã tách, chọn lại theo người)</option>}
                 {QUARTERS.map((q) => (
                   <optgroup key={q} label={QUARTER_NAME[q]}>
-                    {ROADMAP_ITEMS.filter((i) => quarterOf(i.due) === q).map((i) => (
+                    {ROADMAP_ITEMS.filter((i) => quarterOf(i.due) === q)
+                      .flatMap((i) => (subItems(i.id).length ? subItems(i.id) : [i]))
+                      .map((i) => (
                       <option key={i.id} value={i.id}>
                         {formatDue(i.due).slice(3, 8)} · {ownerName(i.owner)} · {i.title}
                       </option>

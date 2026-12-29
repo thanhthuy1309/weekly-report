@@ -111,6 +111,7 @@ src/app/api/        Route Handlers (chạy Node trên Vercel)
 src/lib/calc.ts     quy tắc tính toán chép từ generate_report.py (dùng chung server/trình duyệt)
 src/lib/pptx.ts     dựng PPTX trên trình duyệt
 src/lib/repo.ts     đọc/ghi Sheet
+src/lib/measure.ts  mẫu đo giá trị cơ sở (nhập ở form Công việc, ghi sang sheet "Nhật ký đo")
 apps-script/        Apps Script (upload ảnh/PPTX, đổi tên ảnh, backup tuần)
 scripts/            setup-sheet, create-admin
 ```

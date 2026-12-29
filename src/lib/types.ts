@@ -64,6 +64,9 @@ export interface Task {
   image_path: string;
   image_file_id: string;
   roadmap_id: string; // việc trong Lộ trình AI (src/lib/roadmap.ts), trống = không thuộc lộ trình
+  work_type: string; // loại việc của mẫu đo (src/lib/measure.ts) hoặc "Không đo", trống = việc cũ chưa chọn
+  ai_allowed: string; // dự án cho phép AI: "Có" | "Không"
+  rework: number; // số lần sửa lại
   updated_at: string;
   updated_by: string;
 }

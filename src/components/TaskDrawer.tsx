@@ -5,6 +5,7 @@ import { ImageUp, Trash2 } from "lucide-react";
 import { ApiError, api, canEdit, errMsg, isManager, uploadToAppsScript, useApp } from "@/lib/client";
 import { activeMembers, isAiUsed, mdDays, periodText, resolveImageId } from "@/lib/calc";
 import { QUARTERS, QUARTER_NAME, ROADMAP_ITEMS, ROADMAP_STATUS_VN, formatDue, isSubId, linkedItem, ownerName, quarterOf, type RoadmapData, type RoadmapStatus, type SubItem } from "@/lib/roadmap";
+import { HOURS_PER_MD, WORK_TYPES, WORK_TYPE_INFO, NO_MEASURE, YES_NO, earlierMd, isWorkType, suggestAiAllowed, weekStartOf, type MeasureEntry } from "@/lib/measure";
 import { DAY_CODES, STATUSES, type Task, type WeekData } from "@/lib/types";
 import { Badge, Button, Drawer, Field, Input, Modal, MultiChips, STATUS_VN, Select, Textarea, cx } from "./ui";
 import { useToast } from "./toast";
@@ -25,12 +26,16 @@ interface FormState {
   highlight: boolean;
   comment: string;
   roadmap_id: string;
+  work_type: string;
+  ai_allowed: string;
+  rework: number;
 }
 
 interface SaveResult {
   row_id?: string;
   warning?: string;
   roadmap?: { changed?: RoadmapStatus; warning?: string };
+  measure_warning?: string;
 }
 
 function initial(task: Task | null, memberId: string): FormState {
@@ -51,8 +56,11 @@ function initial(task: Task | null, memberId: string): FormState {
       highlight: task.highlight,
       comment: task.comment,
       roadmap_id: linkedItem(task.roadmap_id) ? task.roadmap_id : "",
+      work_type: task.work_type,
+      ai_allowed: task.ai_allowed,
+      rework: task.rework,
     };
-  return { member_id: memberId, client: "", task_name: "", start: "T2", end: "T2", qty: 1, md: 1, ai_effect_md: 0, status: "IN PROGRESS", tools: "", ai_area: "", ai_uses: "", highlight: false, comment: "", roadmap_id: "" };
+  return { member_id: memberId, client: "", task_name: "", start: "T2", end: "T2", qty: 1, md: 1, ai_effect_md: 0, status: "IN PROGRESS", tools: "", ai_area: "", ai_uses: "", highlight: false, comment: "", roadmap_id: "", work_type: "", ai_allowed: "", rework: 0 };
 }
 
 export function TaskDrawer({ open, task, week, onClose, onSaved }: { open: boolean; task: Task | null; week: WeekData; onClose: () => void; onSaved: (rowId?: string) => Promise<void> }) {
@@ -105,9 +113,13 @@ export function TaskDrawer({ open, task, week, onClose, onSaved }: { open: boole
 
   // Mục con của lộ trình do thành viên tự thêm nên phải tải. Lỗi thì vẫn chọn được việc cha.
   const [subs, setSubs] = useState<SubItem[] | null>(null);
+  const [measures, setMeasures] = useState<MeasureEntry[]>([]); // để gợi ý và cộng dồn MD các tuần trước
   useEffect(() => {
     if (!open) return;
     let live = true;
+    api<{ entries: MeasureEntry[] }>("/api/measure")
+      .then((d) => live && setMeasures(d.entries))
+      .catch(() => {});
     api<RoadmapData>("/api/roadmap")
       .then((d) => live && setSubs(d.subs))
       .catch(() => {});
@@ -117,6 +129,10 @@ export function TaskDrawer({ open, task, week, onClose, onSaved }: { open: boole
   }, [open]);
   const linkedSub = subs?.find((s) => s.id === f.roadmap_id);
   const parentHasSubs = !!subs?.some((s) => s.item_id === f.roadmap_id);
+
+  const workType = isWorkType(f.work_type) ? f.work_type : null;
+  const mdBefore = task ? earlierMd(measures.find((m) => m.task_row_id === task.row_id)?.md_weeks ?? {}, weekStartOf(week)) : 0;
+  const aiAllowed = f.ai_allowed || suggestAiAllowed(measures, f.client);
 
   const editable = task ? canEdit(me, task.member_id) : true;
   const memberOptions = isManager(me) ? members : members.filter((m) => m.member_id === me.member_id);
@@ -136,6 +152,7 @@ export function TaskDrawer({ open, task, week, onClose, onSaved }: { open: boole
   const notify = (r: SaveResult) => {
     if (r.warning) toast("warning", r.warning);
     if (r.roadmap?.warning) toast("warning", r.roadmap.warning);
+    if (r.measure_warning) toast("warning", r.measure_warning);
     if (r.roadmap?.changed) toast("info", `Lộ trình AI: «${linkedSub?.title ?? linkedItem(f.roadmap_id)?.title}» chuyển sang ${ROADMAP_STATUS_VN[r.roadmap.changed]}`);
   };
 
@@ -146,9 +163,22 @@ export function TaskDrawer({ open, task, week, onClose, onSaved }: { open: boole
       return setErr("Tên công việc bắt buộc");
     }
     if (!f.member_id) return setErr("Chọn thành viên");
+    const invalid = !f.work_type
+      ? "Chọn Loại việc ở nhóm Số đo (việc không thuộc 5 loại thì chọn Không đo)"
+      : !workType
+        ? ""
+        : !aiAllowed
+          ? "Chọn dự án có cho phép AI hay không ở nhóm Số đo"
+          : f.status === "DONE" && !(f.qty > 0 && f.md + mdBefore > 0)
+            ? "Việc có đo khi DONE cần Số lượng và MD lớn hơn 0"
+            : "";
+    if (invalid) {
+      setTab("info");
+      return setErr(invalid);
+    }
     setBusy(true);
     try {
-      const payload = { task: { ...f, task_name: f.task_name.trim() } };
+      const payload = { task: { ...f, task_name: f.task_name.trim(), ai_allowed: workType ? aiAllowed : "" } };
       if (task) {
         const r = await api<SaveResult>(`/api/tasks/${task.row_id}`, { method: "PUT", body: { ...payload, updated_at: task.updated_at } });
         toast("success", "Đã lưu công việc");
@@ -178,8 +208,9 @@ export function TaskDrawer({ open, task, week, onClose, onSaved }: { open: boole
     if (!task) return;
     setBusy(true);
     try {
-      await api(`/api/tasks/${task.row_id}`, { method: "DELETE" });
+      const r = await api<SaveResult>(`/api/tasks/${task.row_id}`, { method: "DELETE" });
       toast("success", "Đã xóa công việc");
+      if (r.warning) toast("warning", r.warning);
       setConfirmDel(false);
       onClose();
       await onSaved();
@@ -369,12 +400,45 @@ export function TaskDrawer({ open, task, week, onClose, onSaved }: { open: boole
                   }}
                 />
               </Field>
-              <Field label="Số lượng (SL)">
+              <Field label="Số lượng (SL)" hint={workType ? `Đơn vị: ${WORK_TYPE_INFO[workType].unit}` : undefined}>
                 <Input type="number" step="1" min="0" value={f.qty} onChange={(e) => set("qty", Number(e.target.value))} />
               </Field>
               <Field label="MD tiết kiệm nhờ AI">
                 <Input type="number" step="0.25" min="0" value={f.ai_effect_md} onChange={(e) => set("ai_effect_md", Number(e.target.value))} />
               </Field>
+            </div>
+            <div role="group" aria-label="Số đo" className="grid gap-3 rounded-lg border border-line bg-surface p-3 sm:col-span-2 sm:grid-cols-3">
+              <Field label="Loại việc" required className={workType ? "" : "sm:col-span-3"} hint={workType ? undefined : "Để đo giá trị cơ sở. Họp, tài liệu hoặc việc không thuộc 5 loại thì chọn Không đo"}>
+                <Select value={f.work_type} onChange={(e) => set("work_type", e.target.value)}>
+                  <option value="" disabled>
+                    Chọn loại việc
+                  </option>
+                  {[...WORK_TYPES, NO_MEASURE].map((w) => (
+                    <option key={w}>{w}</option>
+                  ))}
+                </Select>
+              </Field>
+              {workType && (
+                <>
+                  <Field label="Dự án cho phép AI" required hint={!f.ai_allowed && aiAllowed ? `Theo lần trước của ${f.client}` : undefined}>
+                    <Select value={aiAllowed} onChange={(e) => set("ai_allowed", e.target.value)}>
+                      <option value="" disabled>
+                        Chọn
+                      </option>
+                      {YES_NO.map((v) => (
+                        <option key={v}>{v}</option>
+                      ))}
+                    </Select>
+                  </Field>
+                  <Field label="Số lần sửa lại" hint={WORK_TYPE_INFO[workType].rework}>
+                    <Input type="number" step="1" min="0" value={f.rework} onChange={(e) => set("rework", Math.max(0, Math.trunc(Number(e.target.value))))} />
+                  </Field>
+                  <p className="text-xs text-muted sm:col-span-3">
+                    Giờ thực tế: <b className="text-ink">{(f.md + mdBefore) * HOURS_PER_MD} giờ</b> ({f.md} MD tuần này{mdBefore > 0 && ` + ${mdBefore} MD các tuần trước`}, 1 MD = {HOURS_PER_MD} giờ). Tính từ lúc:{" "}
+                    {WORK_TYPE_INFO[workType].start.toLowerCase()}, đến khi: {WORK_TYPE_INFO[workType].stop.toLowerCase()}.
+                  </p>
+                </>
+              )}
             </div>
             <Field label="Công cụ (tools)" className="sm:col-span-2" hint={aiUsed ? "Có công cụ AI → tự đánh dấu 'Dùng AI'" : "Chọn công cụ AI (Claude, Gemini…) nếu có dùng"}>
               <MultiChips options={toolOptions} value={f.tools} onChange={(v) => set("tools", v)} disabled={!editable} />

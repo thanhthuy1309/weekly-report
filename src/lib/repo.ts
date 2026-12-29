@@ -70,7 +70,7 @@ const S = {
   log: "Export_Log",
 } as const;
 
-const TASK_NEW_COLS = ["row_id", "updated_at", "updated_by", "image_file_id", "roadmap_id"];
+const TASK_NEW_COLS = ["row_id", "updated_at", "updated_by", "image_file_id", "roadmap_id", "work_type", "ai_allowed", "rework"];
 const MEMBER_NEW_COLS = ["active", "sort_order"];
 /** Cột Tasks do công thức của Sheet gốc tính: có công thức thì không bao giờ ghi đè. */
 const TASK_DERIVED = new Set(["period", "ai_used", "member_name (auto)", "check (auto)"]);
@@ -140,6 +140,9 @@ function toTask(t: Table, r: Row): Task {
     image_path: str(get(t, r, "image_path")),
     image_file_id: str(get(t, r, "image_file_id")),
     roadmap_id: normalizeLink(str(get(t, r, "roadmap_id"))),
+    work_type: str(get(t, r, "work_type")),
+    ai_allowed: str(get(t, r, "ai_allowed")),
+    rework: num(get(t, r, "rework")),
     updated_at: str(get(t, r, "updated_at")),
     updated_by: str(get(t, r, "updated_by")),
   };
@@ -333,6 +336,9 @@ export interface TaskInput {
   highlight: boolean;
   comment: string;
   roadmap_id?: string;
+  work_type?: string;
+  ai_allowed?: string;
+  rework?: number;
 }
 
 function taskFields(t: TaskInput, aiTools: string[]): Record<string, Cell> {
@@ -354,6 +360,9 @@ function taskFields(t: TaskInput, aiTools: string[]): Record<string, Cell> {
     highlight: t.highlight,
     comment: t.comment,
     ...(t.roadmap_id !== undefined && { roadmap_id: t.roadmap_id }),
+    ...(t.work_type !== undefined && { work_type: t.work_type }),
+    ...(t.ai_allowed !== undefined && { ai_allowed: t.ai_allowed }),
+    ...(t.rework !== undefined && { rework: t.rework }),
   };
 }
 

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { linkedItem, normalizeLink } from "./roadmap";
+import { WORK_TYPE_VALUES, YES_NO, isWorkType } from "./measure";
 import { DAY_CODES } from "./types";
 
 const day = z.enum(DAY_CODES);
@@ -28,9 +29,14 @@ export const taskSchema = z
       .transform(normalizeLink)
       .refine((v) => !v || !!linkedItem(v), "Việc lộ trình không tồn tại")
       .optional(),
+    // số đo giá trị cơ sở: cũng để trang cũ không gửi thì giữ nguyên
+    work_type: z.enum(WORK_TYPE_VALUES, "Chọn loại việc").optional(),
+    ai_allowed: z.enum(["", ...YES_NO]).optional(),
+    rework: z.number().int().min(0).max(1000).optional(),
     comment: text(2000),
   })
-  .refine((t) => DAY_CODES.indexOf(t.end) >= DAY_CODES.indexOf(t.start), { message: "Ngày kết thúc không được trước ngày bắt đầu", path: ["end"] });
+  .refine((t) => DAY_CODES.indexOf(t.end) >= DAY_CODES.indexOf(t.start), { message: "Ngày kết thúc không được trước ngày bắt đầu", path: ["end"] })
+  .refine((t) => !t.work_type || !isWorkType(t.work_type) || !!t.ai_allowed, { message: "Chọn dự án có cho phép AI hay không", path: ["ai_allowed"] });
 
 export const memberSchema = z.object({
   name_kr: text(100).pipe(z.string().min(1, "Tên KR bắt buộc")),

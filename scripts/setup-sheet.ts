@@ -12,7 +12,7 @@ import { drive } from "@googleapis/drive";
 import { JWT } from "google-auth-library";
 
 const NEED: Record<string, string[]> = {
-  Tasks: ["row_id", "updated_at", "updated_by", "image_file_id", "roadmap_id"],
+  Tasks: ["row_id", "updated_at", "updated_by", "image_file_id", "roadmap_id", "work_type", "ai_allowed", "rework"],
   AI_Usage: ["row_id", "task_row_id", "updated_at"],
   Members: ["active", "sort_order"],
 };

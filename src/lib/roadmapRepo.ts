@@ -2,7 +2,8 @@ import "server-only";
 import { env } from "./env";
 import { HttpError } from "./errors";
 import { OWNERS, ROADMAP_STATUSES, isSubId, roadmapItem, statusFromTasks, type Owner, type RoadmapStatus, type SubItem } from "./roadmap";
-import { appendRows, bool, ensureColumns, ensureSheet, forgetTitles, get, readTables, str, updateCells, type Row, type Table } from "./sheets";
+import { openSheet, readSheets } from "./sheetStore";
+import { appendRows, bool, ensureColumns, get, str, updateCells, type Row, type Table } from "./sheets";
 
 const SHEET = "Roadmap";
 /** `title` chỉ để người mở Sheet đọc cho dễ, web không đọc lại. */
@@ -18,32 +19,6 @@ export interface RoadmapRow {
   updated_by: string;
 }
 export type SubRow = Omit<SubItem, "updated_by_name"> & { updated_by: string };
-
-async function readSheets(...names: string[]): Promise<Table[]> {
-  let t = await readTables(env.sheetId, names);
-  if (names.some((n) => !t[n].header.length)) {
-    // Có thể instance khác vừa tạo sheet mà danh sách sheet lưu tạm ở đây chưa biết
-    forgetTitles(env.sheetId);
-    t = await readTables(env.sheetId, names);
-  }
-  return names.map((n) => t[n]);
-}
-
-/** Đọc sheet để ghi: tạo sheet và cột còn thiếu nếu cần. */
-async function openSheet(name: string, cols: string[]): Promise<Table> {
-  let [t] = await readSheets(name);
-  if (!t.header.length) {
-    try {
-      await ensureSheet(env.sheetId, name, cols);
-    } catch (e) {
-      // người khác vừa tạo xong cùng lúc thì dùng tiếp, còn lại là lỗi thật
-      if (!(await readSheets(name))[0].header.length) throw e;
-    }
-    [t] = await readSheets(name);
-  }
-  await ensureColumns(env.sheetId, t, cols);
-  return t;
-}
 
 /** Dòng hiện hành của từng việc. Lỡ trùng (hai người cùng ghi lần đầu) thì lấy dòng mới nhất. */
 function currentRows(t: Table): Map<string, Row> {

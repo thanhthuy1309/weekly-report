@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { AppContext, ROLE_VN, api, useWeekLoader } from "@/lib/client";
 import type { Role, SessionUser } from "@/lib/types";
+import { RoadmapAlert } from "./RoadmapAlert";
 import { cx } from "./ui";
 
 const NAV: { href: string; label: string; icon: React.ElementType; roles?: Role[]; group?: string }[] = [
@@ -139,6 +140,7 @@ export function AppShell({ me, children }: { me: SessionUser; children: React.Re
           {loading && <Settings2 className="ml-auto size-4 animate-spin text-muted" />}
         </header>
         <main className="mx-auto max-w-[1400px] min-w-0 px-3 py-5 sm:px-6 sm:py-6 lg:px-8 lg:py-8">
+          <RoadmapAlert me={me} week={week} path={path} />
           {weekError && !week ? (
             <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">
               Không tải được dữ liệu tuần: {weekError}

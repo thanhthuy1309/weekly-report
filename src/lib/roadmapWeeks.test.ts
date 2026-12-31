@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ROADMAP_ITEMS, type RoadmapData } from "./roadmap";
-import { currentQuarter, groupTasks, memberKeys, mondayOf, weekItems, weeksOfQuarter } from "./roadmapWeeks";
+import { currentQuarter, dueAlerts, groupTasks, memberKeys, mondayOf, weekItems, weeksOfQuarter } from "./roadmapWeeks";
 
 const EMPTY: RoadmapData = { progress: {}, subs: [] };
 const ids = (d: RoadmapData, k: "m1" | "m2" | "m3", w: string, today: string, g?: string) =>
@@ -44,6 +44,21 @@ describe("việc lộ trình theo tuần", () => {
     const d: RoadmapData = { progress: { a03: { status: "DONE", note: "", updated_at: "", updated_by_name: "" } }, subs: [] };
     expect(ids(d, "m1", "2027-01-11", "2027-01-12", "late")).toEqual(["a01", "a02"]);
     expect(ids(d, "m1", "2027-01-04", "2027-01-12")).toContain("a03");
+  });
+});
+
+describe("cảnh báo đầu trang", () => {
+  const alerts = (d: RoadmapData, k: "m1" | "m2" | "m3", today: string) => dueAlerts(d, k, today).map((a) => [a.item.id, a.daysLate]);
+  it("gồm việc hôm nay và quá hạn, không gồm việc sắp tới", () => {
+    expect(alerts(EMPTY, "m1", "2026-12-31")).toEqual([]);
+    expect(alerts(EMPTY, "m1", "2027-01-04")).toEqual([["a01", 1], ["a02", 0]]);
+    expect(alerts(EMPTY, "m2", "2027-01-04")).toEqual([["a02", 0]]);
+  });
+  it("ai xong mục con của mình thì hết bị nhắc, người khác vẫn bị nhắc", () => {
+    const sub = (id: string, owner: "m2" | "m3", status: "DONE" | "TODO") => ({ id, item_id: "a02", title: id, owner, status, updated_at: "", updated_by_name: "" });
+    const d: RoadmapData = { progress: {}, subs: [sub("a02.1", "m2", "DONE"), sub("a02.2", "m3", "TODO")] };
+    expect(alerts(d, "m2", "2027-01-05")).toEqual([]);
+    expect(alerts(d, "m3", "2027-01-05")).toEqual([["a02", 1]]);
   });
 });
 

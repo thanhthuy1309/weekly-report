@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { ApiError, api, errMsg } from "@/lib/client";
-import { ROADMAP_ITEMS, daysBetween, formatDue, localToday, statusOf, type RoadmapData, type RoadmapEntry, type SubItem } from "@/lib/roadmap";
+import { ROADMAP_CHANGED, ROADMAP_ITEMS, daysBetween, formatDue, localToday, statusOf, type RoadmapData, type RoadmapEntry, type SubItem } from "@/lib/roadmap";
 import { Button, ErrorBox, PageHeader, Spinner, cx } from "@/components/ui";
 import { useToast } from "@/components/toast";
 import { RoadmapOverview } from "@/components/roadmap/Overview";
@@ -68,6 +68,7 @@ export default function RoadmapPage() {
     try {
       const apply = await call();
       setData((d) => d && apply(d));
+      window.dispatchEvent(new Event(ROADMAP_CHANGED)); // cảnh báo đầu trang tính lại
       toast("success", msg);
       return true;
     } catch (e) {

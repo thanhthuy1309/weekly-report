@@ -53,6 +53,9 @@ export interface RoadmapData {
   subs: SubItem[];
 }
 
+/** Sự kiện trên window, phát khi trang Lộ trình AI vừa lưu thay đổi. */
+export const ROADMAP_CHANGED = "roadmap:changed";
+
 export const KICKOFF = "2027-01-04";
 
 export const PEOPLE: Person[] = [

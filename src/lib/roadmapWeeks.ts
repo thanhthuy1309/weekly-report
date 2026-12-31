@@ -50,6 +50,13 @@ export function weekItems(data: RoadmapData, key: PersonKey, weekStart: string, 
   return out;
 }
 
+/** Việc chưa xong của một người đến hạn hôm nay (daysLate = 0) hoặc đã quá hạn, trễ lâu nhất trước. */
+export function dueAlerts(data: RoadmapData, key: PersonKey, today: string): { item: RoadmapItem; daysLate: number }[] {
+  return itemsOf(data, key)
+    .filter((i) => i.due <= today && personStatus(data, i, key) !== "DONE")
+    .map((item) => ({ item, daysLate: daysBetween(item.due, today) }));
+}
+
 // --------------------------------------------------------------------------- công việc thật
 export interface WeekTask {
   client: string;

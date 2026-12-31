@@ -81,6 +81,9 @@ function handleTicket_(body) {
         return uploadImage_(p, body);
       case "uploadPptx":
         return uploadFile_(p.folderId, p.fileName, body.mimeType || "application/vnd.openxmlformats-officedocument.presentationml.presentation", body.data, p.maxBytes, true);
+      case "uploadLibrary":
+        // tên file và kiểu file lấy từ vé do server ký, không lấy từ trình duyệt
+        return uploadFile_(p.folderId, p.fileName, p.mimeType, body.data, p.maxBytes, false);
       case "trashFile":
         DriveApp.getFileById(p.fileId).setTrashed(true);
         return { ok: true };

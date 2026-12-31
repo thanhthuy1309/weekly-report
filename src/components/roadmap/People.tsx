@@ -1,6 +1,7 @@
-import { PEOPLE, formatDue, itemsOf, personStatus, summarize, type RoadmapData } from "@/lib/roadmap";
+import { PEOPLE, itemsOf, personStatus, summarize, type RoadmapData } from "@/lib/roadmap";
+import { PeopleWeeks } from "./PeopleWeeks";
 
-export function RoadmapPeople({ data, today }: { data: RoadmapData; today: string }) {
+export function RoadmapPeople({ data, today, active, reloadKey }: { data: RoadmapData; today: string; active: boolean; reloadKey: number }) {
   return (
     <>
       <p className="mb-4 text-sm text-muted">Phân công theo bản chốt V9 và các trao đổi trước. Số việc của mỗi người gồm cả việc chung của nhóm; việc chung có mục con thì chỉ tính mục giao cho người đó và mục của cả nhóm.</p>
@@ -8,7 +9,6 @@ export function RoadmapPeople({ data, today }: { data: RoadmapData; today: strin
         {PEOPLE.map((p) => {
           const mine = itemsOf(data, p.key);
           const s = summarize(mine, (i) => personStatus(data, i, p.key), today);
-          const next = mine.filter((i) => personStatus(data, i, p.key) !== "DONE").slice(0, 4);
           return (
             <section key={p.key} className="rounded-xl border border-line bg-white p-4 sm:p-5">
               <h2 className="flex items-center gap-2 text-base font-semibold text-navy-800">
@@ -35,23 +35,11 @@ export function RoadmapPeople({ data, today }: { data: RoadmapData; today: strin
                   <li key={f}>{f}</li>
                 ))}
               </ul>
-              <h3 className="mt-4 border-t border-line pt-3 text-xs font-semibold text-navy-700">Việc kế tiếp</h3>
-              {next.length ? (
-                <ul className="mt-1 space-y-1.5 text-sm">
-                  {next.map((i) => (
-                    <li key={i.id} className="flex justify-between gap-3">
-                      <span className="line-clamp-2">{i.title}</span>
-                      <span className="shrink-0 text-xs leading-5 text-muted tabular">{formatDue(i.due).slice(3)}</span>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="mt-1 text-sm text-muted">Không còn việc nào.</p>
-              )}
             </section>
           );
         })}
       </div>
+      <PeopleWeeks data={data} today={today} active={active} reloadKey={reloadKey} />
     </>
   );
 }

@@ -3,7 +3,7 @@ import { createHmac, randomUUID } from "crypto";
 import { env } from "./env";
 import { HttpError } from "./errors";
 
-export type AppsAction = "uploadImage" | "uploadPptx" | "trashFile" | "renameFiles" | "backupWeek";
+export type AppsAction = "uploadImage" | "uploadPptx" | "uploadLibrary" | "trashFile" | "renameFiles" | "backupWeek";
 
 /**
  * Vé ký HMAC dùng một lần: base64url(JSON) + "." + base64url(HMAC-SHA256).

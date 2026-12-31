@@ -54,6 +54,15 @@ Tạo thư mục `Backup` trên Drive (ví dụ trong `AI lab/Report`) rồi l�
      - `https://<tên-miền>.vercel.app/api/auth/google/callback` (thêm sau khi deploy)
 3. Copy **Client ID** và **Client secret** vào `GOOGLE_OAUTH_CLIENT_ID` và `GOOGLE_OAUTH_CLIENT_SECRET`.
 
+### 1.5 Thư mục Prompt & Skills
+1. Tạo một thư mục **riêng** trên Drive (ví dụ `AI lab/Prompt & Skills`), bằng tài khoản đang chạy Apps Script. Không bật chia sẻ công khai.
+2. Share cho email Service Account với quyền **Viewer**.
+3. Lấy ID từ URL, điền vào `LIBRARY_FOLDER_ID` (trên Vercel và `.env.local`) rồi deploy lại web.
+4. Cập nhật Apps Script theo mục 1.3 bước 5: `drive_upload.gs` có thêm lệnh `uploadLibrary`.
+
+Sheet `Library` do web tự tạo ở lần thêm đầu tiên. Thêm, sửa, xóa mục trên web, không xóa file trực tiếp trên Drive. Nếu upload xong mà bước lưu bị lỗi, file thừa nằm lại trong thư mục và không hiện trên web.
+
+### 1.6 Cấp quyền tài khoản
 Admin cấp quyền ở trang **Tài khoản** bằng cách nhập email Google của người dùng. Email không có trong danh sách sẽ bị từ chối.
 ## 2. Chạy trên máy (Node 21)
 
@@ -86,6 +95,7 @@ npm run dev                    # http://localhost:3000
 | `GOOGLE_SA_EMAIL`, `GOOGLE_SA_PRIVATE_KEY` | Service Account |
 | `SHEET_ID` | ID của `Weekly_Report_Data` |
 | `IMAGE_FOLDER_ID`, `PPTX_FOLDER_ID`, `BACKUP_FOLDER_ID` | Thư mục ảnh, PPTX, backup |
+| `LIBRARY_FOLDER_ID` | Thư mục Prompt & Skills (mục 1.5) |
 | `APPS_SCRIPT_URL`, `APPS_SCRIPT_SECRET` | Web app Apps Script và khóa ký vé |
 | `SESSION_SECRET` | Khóa ký cookie đăng nhập (≥ 32 ký tự) |
 | `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | OAuth Client cho nút "Đăng nhập bằng Google" (mục 1.4) |
@@ -99,6 +109,8 @@ npm run dev                    # http://localhost:3000
 |---|:-:|:-:|:-:|
 | Xem dashboard, công việc, lịch sử | ✓ | ✓ | ✓ |
 | Thêm/sửa công việc của mình, ngày nghỉ của mình | ✓ | ✓ | ✓ |
+| Xem, copy, download, thêm Prompt & Skills; sửa, xóa mục của mình | ✓ | ✓ | ✓ |
+| Sửa, xóa Prompt & Skills của mọi người | ✓ | ✓ | |
 | Sửa công việc của mọi người, thành viên, Team Text, thông tin tuần | ✓ | ✓ | |
 | Xuất PPTX, tạo tuần mới | ✓ | ✓ | |
 | Danh mục, tài khoản, Tài khoản AI | ✓ | | |

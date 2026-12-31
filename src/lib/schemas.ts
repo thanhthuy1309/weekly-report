@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { linkedItem, normalizeLink } from "./roadmap";
 import { WORK_TYPE_VALUES, YES_NO, isWorkType } from "./measure";
+import { LIBRARY_KINDS, splitTags } from "./library";
 import { DAY_CODES } from "./types";
 
 const day = z.enum(DAY_CODES);
@@ -69,6 +70,14 @@ export const teamTextSchema = z.object({
     )
     .max(100),
 });
+
+export const librarySchema = z.object({
+  name: text(150).pipe(z.string().min(1, "Tên bắt buộc")),
+  kind: z.enum(LIBRARY_KINDS),
+  description: text(1000),
+  tags: text(200).transform((v) => splitTags(v).join(", ")),
+});
+export const libraryFileId = z.string().regex(/^[\w-]{10,100}$/, "fileId không hợp lệ");
 
 export const listsSchema = z.object({
   client: z.array(text(100)).max(200),

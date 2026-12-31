@@ -44,6 +44,7 @@ export async function uploadToAppsScript(url: string, ticket: string, blob: Blob
   // text/plain -> "simple request", không cần preflight CORS
   const res = await fetch(url, { method: "POST", body: JSON.stringify({ ticket, mimeType, data }), redirect: "follow" });
   const json = (await res.json()) as { ok: boolean; error?: string; fileId?: string; url?: string; name?: string };
+  if (!json.ok && json.error?.includes("act không hỗ trợ")) throw new Error("Apps Script đang chạy bản cũ. Cần deploy lại drive_upload.gs (xem README mục 1.3).");
   if (!json.ok) throw new Error(`Upload thất bại: ${json.error ?? "không rõ"}`);
   return json;
 }

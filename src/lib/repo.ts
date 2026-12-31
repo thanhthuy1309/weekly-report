@@ -312,6 +312,20 @@ export async function loadWeek(fileId?: string, force = false): Promise<WeekData
   return raw.week;
 }
 
+const backupTasks = new Map<string, { at: number; data: Pick<WeekData, "tasks" | "members"> }>();
+/** Chỉ công việc và thành viên của một file backup. Backup không đổi nên giữ lâu hơn bộ nhớ đệm tuần. */
+export async function loadBackupTasks(fileId: string): Promise<Pick<WeekData, "tasks" | "members">> {
+  const c = backupTasks.get(fileId);
+  if (c && Date.now() - c.at < 30 * 60_000) return c.data;
+  const { [S.tasks]: tt, [S.members]: mt } = await readTables(fileId, [S.tasks, S.members]);
+  const data = {
+    tasks: tt.rows.filter((r) => isRealTaskRow(tt, r)).map((r) => toTask(tt, r)),
+    members: mt.rows.filter((r) => str(get(mt, r, "member_id"))).map((r, i) => toMember(mt, r, 5, i)),
+  };
+  backupTasks.set(fileId, { at: Date.now(), data });
+  return data;
+}
+
 async function fresh(): Promise<Raw> {
   invalidate(env.sheetId);
   const raw = await loadRaw(env.sheetId, false);

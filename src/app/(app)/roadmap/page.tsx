@@ -46,6 +46,7 @@ export default function RoadmapPage() {
   const [data, setData] = useState<RoadmapData | null>(null);
   const [err, setErr] = useState("");
   const [loading, setLoading] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -105,7 +106,14 @@ export default function RoadmapPage() {
         title="Lộ trình AI-Native nhóm AEM"
         subtitle="Theo bản chốt V9 · Kick-off Phase 1 vào Thứ Hai 4/1/2027 · 3 thành viên, mỗi người khoảng 12 giờ mỗi tuần"
         actions={
-          <Button icon={<RefreshCw className="size-4" />} loading={loading} onClick={() => void load()}>
+          <Button
+            icon={<RefreshCw className="size-4" />}
+            loading={loading}
+            onClick={() => {
+              setReloadKey((n) => n + 1);
+              void load();
+            }}
+          >
             Tải lại
           </Button>
         }
@@ -143,7 +151,7 @@ export default function RoadmapPage() {
             <div key={t.id} id={`panel-${t.id}`} role="tabpanel" aria-labelledby={`tab-${t.id}`} hidden={tab !== t.id}>
               {t.id === "over" && <RoadmapOverview data={data} today={today} />}
               {t.id === "tasks" && <RoadmapTasks data={data} today={today} actions={actions} />}
-              {t.id === "people" && <RoadmapPeople data={data} today={today} />}
+              {t.id === "people" && <RoadmapPeople data={data} today={today} active={tab === "people"} reloadKey={reloadKey} />}
               {t.id === "rhythm" && <RoadmapRhythm />}
             </div>
           ))}

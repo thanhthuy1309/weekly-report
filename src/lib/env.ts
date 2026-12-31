@@ -26,6 +26,10 @@ export const env = {
   get backupFolderId() {
     return req("BACKUP_FOLDER_ID");
   },
+  /** Thư mục Prompt & Skills. Chưa khai báo thì trang đó báo cần cấu hình, các trang khác vẫn chạy. */
+  get libraryFolderId() {
+    return process.env.LIBRARY_FOLDER_ID ?? "";
+  },
   get appsScriptUrl() {
     return req("APPS_SCRIPT_URL");
   },
